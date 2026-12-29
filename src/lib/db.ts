@@ -49,6 +49,7 @@ import {
   buildWorkerLoginEmail,
   computeApprovalPatch,
   computeRejectionPatch,
+  isMasterAdminEmail,
 } from '../utils/electionMath';
 import {
   isLikelyNetworkError,
@@ -102,10 +103,11 @@ export async function createOrBootstrapUserProfile(params: {
   district?: string;
   symbol?: string;
 }): Promise<AppUserProfile> {
-  const isOwnerAdmin = params.email.toLowerCase() === BRAND_INFO.adminEmail.toLowerCase();
+  const normalizedEmail = params.email.trim().toLowerCase();
+  const isOwnerAdmin = isMasterAdminEmail(normalizedEmail);
   const payload = {
     uid: params.uid,
-    email: params.email.slice(0, 200),
+    email: normalizedEmail.slice(0, 200),
     name: params.name.trim().slice(0, 120) || 'প্রার্থী',
     phone: params.phone.trim().slice(0, 24),
     post: (params.post ?? '').slice(0, 60),

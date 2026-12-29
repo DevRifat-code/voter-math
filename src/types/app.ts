@@ -456,7 +456,7 @@ export const BRAND_INFO = {
   defaultPressName: 'জলছবি সেতাবগঞ্জ',
   defaultPressAddress: 'সওদাগরপট্টি (সোয়াব্রীজ সংলগ্ন), সেতাবগঞ্জ, দিনাজপুর',
   defaultPressPhone: '01751-430136',
-  adminEmail: 'mdrifathossainpersonal@gmail.com',
+  adminEmail: 'jolchobisetabganj@gmail.com',
 } as const;
 
 export const FEATURE_LIST: Array<{ key: FeatureKey; label: string; desc: string }> = [

@@ -76,7 +76,7 @@ export interface RoleCheckSubject {
 
 export function isMasterAdminEmail(email?: string | null): boolean {
   if (!email) return false;
-  return email.trim().toLowerCase() === BRAND_INFO.adminEmail.toLowerCase();
+  return email.trim().toLowerCase() === BRAND_INFO.adminEmail.trim().toLowerCase();
 }
 
 export function getEffectiveRole(profile: RoleCheckSubject | null | undefined): UserRole {

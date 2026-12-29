@@ -44,6 +44,7 @@ import {
   type SampleVideoItem,
 } from './types/app';
 import {
+  ALL_PERMISSIONS,
   getRoleLabelBn,
   getTenantCandidateId,
   hasFeaturePermission,
@@ -191,8 +192,15 @@ export default function App() {
           });
         }
         // Always ensure master admin email behaves as active super_admin in UI even for legacy role='admin' docs
-        if (p && isMasterAdminEmail(u.email)) {
-          p = { ...p, role: 'super_admin', status: 'approved', candidateId: p.uid, ownerAdminId: p.uid };
+        if (p && isMasterAdminEmail(u.email || p.email)) {
+          p = {
+            ...p,
+            role: 'super_admin',
+            status: 'approved',
+            permissions: { ...ALL_PERMISSIONS },
+            candidateId: p.uid,
+            ownerAdminId: p.uid,
+          };
         }
         setProfile(p);
       } catch {

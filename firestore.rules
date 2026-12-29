@@ -24,7 +24,9 @@ service cloud.firestore {
     }
 
     function isSuperAdmin() {
-      return isVerified() && request.auth.token.email == 'mdrifathossainpersonal@gmail.com';
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.trim().lower() == 'jolchobisetabganj@gmail.com';
     }
 
     function isValidId(id) {

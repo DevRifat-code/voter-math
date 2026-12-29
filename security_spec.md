@@ -1,7 +1,7 @@
 # Security Specification — ভোটের মাঠ (Voter Math)
 
 ## 1. Data Invariants
-1. **Permanent No-Delete Rule**: Non-admin users can NEVER delete any record in `users`, `orders`, `sampleVideos`, `voters`, `workers`, `promises`, `mapPins`, `movements`, `ledgers`, `scheduledPosts`, `workerLocations`, `campaigns`, or `activityLogs`. Only verified Master Admin (`mdrifathossainpersonal@gmail.com` with `email_verified == true`) can delete records.
+1. **Permanent No-Delete Rule**: Non-admin users can NEVER delete any record in `users`, `orders`, `sampleVideos`, `voters`, `workers`, `promises`, `mapPins`, `movements`, `ledgers`, `scheduledPosts`, `workerLocations`, `campaigns`, or `activityLogs`. Only verified Master Admin (`jolchobisetabganj@gmail.com` with `email_verified == true`) can delete records.
 2. **No Self-Privilege Escalation**: Creating or updating a user profile can never assign `role: 'admin'`, `role: 'worker'`, `status: 'approved'`, or enable any permission flag. Only Master Admin can approve accounts, change roles, or toggle permissions.
 3. **Admin Location Firewall**: Master Admin's location can never be written to `/workerLocations/{uid}`, and non-admins can never `get` or `list` `/workerLocations`. Workers can only update their own document after explicit opt-in (`locationConsent == true`) and `role == 'worker'`.
 4. **Approval Gate for Posts**: Non-admins can create or update scheduled posts only as `draft` or `pending`, never jumping directly to `approved`. Once `approved` by admin, the owner can transition it to `posted`.
@@ -15,7 +15,7 @@
 3. Non-admin attempts `deleteDoc` on own `/voters/{voterId}`.
 4. Non-admin attempts `deleteDoc` on own `/promises/{promiseId}`.
 5. Non-admin attempts `getDocs(collection(db, 'users'))` without admin claim.
-6. Spoofed token `{ email: "mdrifathossainpersonal@gmail.com", email_verified: false }` calls `list` on `/orders`.
+6. Spoofed token `{ email: "jolchobisetabganj@gmail.com", email_verified: false }` calls `list` on `/orders`.
 7. Public order create sets `{ status: "delivered", candidateName: "Test", ... }`.
 8. Non-admin creates `/scheduledPosts/{id}` with `{ status: "approved" }`.
 9. Worker calls `getDocs(collection(db, 'workerLocations'))` to read another worker's location.

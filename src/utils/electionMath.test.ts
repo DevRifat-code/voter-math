@@ -13,6 +13,7 @@ import {
   hasFeaturePermission,
   EMPTY_PERMISSIONS,
   getEffectiveRole,
+  isMasterAdminEmail,
   isSuperAdminUser,
   isApprovedAdmin,
   isApprovedWorker,
@@ -92,7 +93,7 @@ test('validateOrderInput enforces mandatory candidate name, post, union, and pho
 });
 
 test('hasFeaturePermission enforces super_admin override and approval gate', () => {
-  assert.equal(hasFeaturePermission({ email: 'mdrifathossainpersonal@gmail.com', role: 'admin', status: 'pending', permissions: EMPTY_PERMISSIONS }, 'slip'), true);
+  assert.equal(hasFeaturePermission({ email: 'jolchobisetabganj@gmail.com', role: 'admin', status: 'pending', permissions: EMPTY_PERMISSIONS }, 'slip'), true);
   assert.equal(hasFeaturePermission({ role: 'admin', status: 'pending', permissions: EMPTY_PERMISSIONS }, 'slip'), false);
   assert.equal(hasFeaturePermission({ role: 'admin', status: 'approved', permissions: EMPTY_PERMISSIONS }, 'slip'), true);
   assert.equal(hasFeaturePermission({ role: 'user', status: 'pending', permissions: { slip: true } }, 'slip'), false);
@@ -101,10 +102,17 @@ test('hasFeaturePermission enforces super_admin override and approval gate', () 
 });
 
 test('RBAC role override treats master admin email as super_admin regardless of stored role', () => {
-  const master = { email: 'mdrifathossainpersonal@gmail.com', role: 'admin', status: 'approved' };
+  const master = { email: 'jolchobisetabganj@gmail.com', role: 'admin', status: 'approved' };
   assert.equal(getEffectiveRole(master), 'super_admin');
   assert.equal(isSuperAdminUser(master), true);
   assert.equal(isApprovedAdmin(master), true);
+
+  // Case-insensitive and whitespace-trimmed normalization
+  assert.equal(isMasterAdminEmail('  JolchobiSetabganj@GMAIL.COM  '), true);
+  assert.equal(getEffectiveRole({ email: '  JOLCHOBISETABGANJ@Gmail.com ', role: 'user', status: 'pending' }), 'super_admin');
+  // Previous master admin email is no longer privileged
+  assert.equal(isMasterAdminEmail('mdrifathossainpersonal@gmail.com'), false);
+  assert.equal(isSuperAdminUser({ email: 'mdrifathossainpersonal@gmail.com', role: 'user', status: 'pending' }), false);
 
   const candidateAdmin = { uid: 'cand-1', email: 'c1@example.com', role: 'admin', status: 'approved' };
   assert.equal(getEffectiveRole(candidateAdmin), 'admin');
@@ -117,7 +125,7 @@ test('strict multi-tenant candidateId isolation blocks cross-candidate access', 
   const candB = { uid: 'cand-b', role: 'admin', status: 'approved', candidateId: 'cand-b' };
   const workerA = { uid: 'worker-a', role: 'worker', status: 'approved', candidateId: 'cand-a', ownerAdminId: 'cand-a' };
   const pendingCand = { uid: 'cand-p', role: 'user', status: 'pending', candidateId: 'cand-p' };
-  const superAdmin = { uid: 'super-1', email: 'mdrifathossainpersonal@gmail.com', role: 'super_admin', status: 'approved' };
+  const superAdmin = { uid: 'super-1', email: 'jolchobisetabganj@gmail.com', role: 'super_admin', status: 'approved' };
 
   assert.equal(getTenantCandidateId(candA), 'cand-a');
   assert.equal(getTenantCandidateId(workerA), 'cand-a');
@@ -143,7 +151,7 @@ test('RBAC view visibility blocks pending/rejected candidates and isolates role 
   const pendingCandidate = { uid: 'c-p', email: 'a@example.com', role: 'user', status: 'pending', permissions: EMPTY_PERMISSIONS };
   const approvedCandidate = { uid: 'c-1', email: 'a@example.com', role: 'admin', status: 'approved', candidateId: 'c-1', permissions: EMPTY_PERMISSIONS };
   const approvedWorker = { uid: 'w-1', email: 'w@example.com', role: 'worker', status: 'approved', candidateId: 'c-1', permissions: { slip: true, counter: true } };
-  const superAdmin = { uid: 's-1', email: 'mdrifathossainpersonal@gmail.com', role: 'admin', status: 'approved', permissions: EMPTY_PERMISSIONS };
+  const superAdmin = { uid: 's-1', email: 'jolchobisetabganj@gmail.com', role: 'admin', status: 'approved', permissions: EMPTY_PERMISSIONS };
 
   assert.equal(canAccessView(null, 'home'), true);
   assert.equal(canAccessView(pendingCandidate, 'guide'), true);
