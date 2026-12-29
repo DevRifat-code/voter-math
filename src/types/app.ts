@@ -1,5 +1,7 @@
-export type UserRole = 'user' | 'worker' | 'admin';
-export type AccountStatus = 'pending' | 'approved' | 'suspended';
+export type UserRole = 'super_admin' | 'admin' | 'worker' | 'user';
+export type RequestedRole = 'admin';
+export type AccountStatus = 'pending' | 'approved' | 'suspended' | 'rejected';
+export type RegistrationRequestStatus = 'pending' | 'approved' | 'rejected';
 
 export type FeatureKey =
   | 'video'
@@ -29,11 +31,42 @@ export interface AppUserProfile {
   district?: string;
   symbol?: string;
   role: UserRole;
+  requestedRole?: RequestedRole;
   status: AccountStatus;
+  /** Tenant isolation key: for a candidate Admin, candidateId === uid; for a worker, candidateId === owning Admin's uid */
+  candidateId?: string;
+  /** Owning candidate Admin UID (same as candidateId) */
+  ownerAdminId?: string;
+  createdBy?: string;
+  approvedBy?: string;
+  approvedAt?: unknown;
+  assignedUnion?: string;
+  assignedWard?: string;
+  assignedCenter?: string;
   workerRoleLabel?: string;
   workerArea?: string;
   locationConsent: boolean;
+  onDuty?: boolean;
+  dutyStartedAt?: string;
   permissions: UserPermissions;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface RegistrationRequestRecord {
+  id: string;
+  uid: string;
+  name: string;
+  email: string;
+  phone: string;
+  post?: string;
+  union?: string;
+  ward?: string;
+  requestedRole: RequestedRole;
+  status: RegistrationRequestStatus;
+  reviewedBy?: string;
+  reviewedAt?: unknown;
+  reviewNote?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -43,6 +76,8 @@ export type OrderStatus = 'new' | 'in_progress' | 'delivered' | 'cancelled';
 export interface VideoOrder {
   id: string;
   ownerUid?: string;
+  candidateId?: string;
+  ownerAdminId?: string;
   candidateName: string;
   post: string;
   union: string;
@@ -92,11 +127,16 @@ export interface SampleVideoItem {
   promises?: string[];
 }
 
-export type VoterStance = 'mine' | 'thinking' | 'hard' | 'away';
+export type VoterStance = 'mine' | 'thinking' | 'opponent' | 'hard' | 'away';
 
 export interface VoterRecord {
   id: string;
   ownerUid: string;
+  candidateId?: string;
+  ownerAdminId?: string;
+  createdByUid?: string;
+  surveyedByName?: string;
+  surveyedAt?: string;
   name: string;
   guardian?: string;
   voterNo?: string;
@@ -115,6 +155,8 @@ export interface VoterRecord {
 export interface WorkerCardRecord {
   id: string;
   ownerUid: string;
+  candidateId?: string;
+  ownerAdminId?: string;
   cardId: string;
   name: string;
   role: string;
@@ -140,6 +182,8 @@ export type PromiseStatus = 'given' | 'ongoing' | 'pending' | 'done';
 export interface PromiseRecord {
   id: string;
   ownerUid: string;
+  candidateId?: string;
+  ownerAdminId?: string;
   title: string;
   para: string;
   location?: string;
@@ -157,6 +201,8 @@ export type MapPinType = 'para' | 'house' | 'promise' | 'meeting' | 'center' | '
 export interface MapPinRecord {
   id: string;
   ownerUid: string;
+  candidateId?: string;
+  ownerAdminId?: string;
   title: string;
   type: MapPinType;
   status?: string;
@@ -171,6 +217,13 @@ export interface MapPinRecord {
 export interface MovementRecord {
   id: string;
   ownerUid: string;
+  candidateId?: string;
+  ownerAdminId?: string;
+  createdByUid?: string;
+  workerName?: string;
+  housesVisited?: number;
+  supportersFound?: number;
+  problems?: string;
   date: string;
   place: string;
   para: string;
@@ -186,6 +239,8 @@ export type LedgerType = 'agent' | 'worker' | 'booth' | 'meeting' | 'expense' | 
 export interface LedgerRecord {
   id: string;
   ownerUid: string;
+  candidateId?: string;
+  ownerAdminId?: string;
   type: LedgerType;
   title: string;
   subtitle?: string;
@@ -204,6 +259,8 @@ export type PostStatus = 'draft' | 'pending' | 'approved' | 'due' | 'posted' | '
 export interface ScheduledPostRecord {
   id: string;
   ownerUid: string;
+  candidateId?: string;
+  ownerAdminId?: string;
   ownerName?: string;
   platform: 'facebook' | 'whatsapp' | 'both';
   templateType?: string;
@@ -224,6 +281,8 @@ export interface WorkerTrailPoint {
 
 export interface WorkerLocationRecord {
   uid: string;
+  candidateId?: string;
+  ownerAdminId?: string;
   name: string;
   roleLabel?: string;
   area?: string;
@@ -232,6 +291,9 @@ export interface WorkerLocationRecord {
   accuracy?: number;
   placeLabel?: string;
   sharing: boolean;
+  onDuty?: boolean;
+  dutyStartedAt?: string;
+  dutyEndedAt?: string;
   trail?: WorkerTrailPoint[];
   updatedAt?: unknown;
 }
@@ -243,12 +305,115 @@ export interface CampaignSettings {
   union?: string;
   ward?: string;
   symbol?: string;
+  candidatePhotoUrl?: string;
+  votingDate?: string;
+  budgetLimit?: number;
   slogan?: string;
   pressName?: string;
   pressAddress?: string;
   pressPhone?: string;
   centerLat?: number;
   centerLng?: number;
+  updatedAt?: unknown;
+}
+
+export interface CandidateVideoRecord {
+  id: string;
+  candidateId: string;
+  ownerAdminId: string;
+  orderId?: string;
+  title: string;
+  videoUrl: string;
+  thumbnailUrl?: string;
+  description?: string;
+  visibleToWorkers: boolean;
+  uploadedByUid: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type PosterOrderStatus = 'pending' | 'in_progress' | 'delivered' | 'cancelled';
+
+export interface PosterOrderRecord {
+  id: string;
+  candidateId: string;
+  ownerAdminId: string;
+  candidateName: string;
+  quantity: string;
+  sizeType: string;
+  notes?: string;
+  contactPhone: string;
+  status: PosterOrderStatus;
+  finalDesignUrl?: string;
+  designTitle?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface WorkerTaskRecord {
+  id: string;
+  candidateId: string;
+  ownerAdminId: string;
+  assignedWorkerUid?: string; // empty means all workers under this candidate
+  assignedWorkerName?: string;
+  title: string;
+  area?: string;
+  dueDate: string;
+  instructions?: string;
+  status: 'pending' | 'completed';
+  completedByUid?: string;
+  completedAt?: unknown;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CenterReportRecord {
+  id: string;
+  candidateId: string;
+  ownerAdminId: string;
+  centerName: string;
+  ward?: string;
+  totalVoters: number;
+  votesCast: number;
+  myVotes: number;
+  opponentVotes: number;
+  otherVotes?: number;
+  updatedByUid?: string;
+  updatedByName?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface NoticeRecord {
+  id: string;
+  scope: 'global' | 'candidate';
+  candidateId?: string;
+  ownerAdminId?: string;
+  authorUid: string;
+  authorName: string;
+  title: string;
+  body: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type PaymentMethod = 'নগদ' | 'বিকাশ' | 'নগদ অ্যাপ' | 'রকেট' | 'ব্যাংক' | 'অন্যান্য';
+export type PaymentOrderType = 'video' | 'poster' | 'other';
+
+export interface PaymentRecord {
+  id: string;
+  candidateId: string;
+  ownerAdminId: string;
+  orderId?: string;
+  orderType: PaymentOrderType;
+  title: string;
+  totalAmount: number;
+  paidAmount: number;
+  dueAmount: number;
+  paymentDate: string;
+  paymentMethod: PaymentMethod;
+  note?: string;
+  createdAt?: unknown;
   updatedAt?: unknown;
 }
 
@@ -265,6 +430,8 @@ export type AppView =
   | 'home'
   | 'account'
   | 'admin'
+  | 'admin_panel'
+  | 'worker_dashboard'
   | 'tools'
   | 'slip'
   | 'counter'

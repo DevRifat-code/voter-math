@@ -1,8 +1,39 @@
-import React, { useState } from 'react';
-import { LogIn, LogOut, Shield, MapPin, Check, User } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  LogIn,
+  LogOut,
+  Shield,
+  MapPin,
+  Check,
+  User,
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  Loader2,
+  ArrowLeft,
+  AlertCircle,
+  CheckCircle2,
+} from 'lucide-react';
 import { BRAND_INFO, FEATURE_LIST, type AppUserProfile, type AppView } from '../types/app';
 import { PendingApprovalScreen } from './PermissionLock';
-import { hasFeaturePermission } from '../utils/electionMath';
+import {
+  buildWorkerLoginEmail,
+  getEffectiveRole,
+  getRoleLabelBn,
+  getStatusLabelBn,
+  hasFeaturePermission,
+  isApprovedAdmin,
+  isApprovedWorker,
+  isSuperAdminUser,
+  validateBanglaPhone,
+} from '../utils/electionMath';
+import {
+  auth,
+  signInWithEmail,
+  signUpWithEmail,
+  resetPasswordByEmail,
+} from '../lib/firebase';
 
 interface Props {
   isAuthenticated: boolean;
@@ -18,6 +49,72 @@ interface Props {
 const inputCls =
   'w-full min-h-[48px] rounded-2xl border border-[#DCE6DE] dark:border-[#214738] bg-[#FFFDF8] dark:bg-[#0B1F17] px-4 py-2.5 text-base text-[#1A1A1A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#006A4E]';
 
+const authInputCls =
+  'w-full min-h-[48px] rounded-2xl border border-[#DCE6DE] dark:border-[#214738] bg-[#FFFDF8] dark:bg-[#0B1F17] pl-11 pr-4 py-2.5 text-base text-[#1A1A1A] dark:text-white placeholder:text-[#7A847D] focus:outline-none focus:ring-2 focus:ring-[#006A4E] transition';
+
+type AuthErrorState = { message: string; code?: string };
+
+function mapAuthError(err: unknown): AuthErrorState {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code: unknown }).code === 'string'
+      ? (err as { code: string }).code
+      : undefined;
+
+  switch (code) {
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+    case 'auth/invalid-login-credentials':
+      return { message: 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।', code };
+    case 'auth/user-not-found':
+      return { message: 'এই ইমেইলে কোনো অ্যাকাউন্ট পাওয়া যায়নি।', code };
+    case 'auth/email-already-in-use':
+      return { message: 'এই ইমেইল দিয়ে আগেই একটি অ্যাকাউন্ট খোলা আছে।', code };
+    case 'auth/weak-password':
+      return { message: 'পাসওয়ার্ডটি খুবই দুর্বল — কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন।', code };
+    case 'auth/invalid-email':
+      return { message: 'ইমেইল ঠিকানাটি সঠিক নয়। অনুগ্রহ করে সঠিক ইমেইল দিন।', code };
+    case 'auth/too-many-requests':
+      return { message: 'অনেকবার ভুল চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।', code };
+    case 'auth/network-request-failed':
+      return { message: 'ইন্টারনেট সংযোগ পাওয়া যায়নি। নেট চালু করে আবার চেষ্টা করুন।', code };
+    case 'auth/popup-closed-by-user':
+      return { message: 'Google লগইন পপআপ বন্ধ করা হয়েছে। আবার চেষ্টা করুন।', code };
+    case 'auth/popup-blocked':
+      return { message: 'ব্রাউজার পপআপ ব্লক করেছে। পপআপ অনুমোদন করে আবার চেষ্টা করুন।', code };
+    case 'auth/operation-not-allowed':
+      return { message: 'এই লগইন পদ্ধতিটি বর্তমানে চালু নেই।', code };
+    case 'auth/missing-password':
+      return { message: 'অনুগ্রহ করে পাসওয়ার্ড লিখুন।', code };
+    case 'auth/missing-email':
+      return { message: 'অনুগ্রহ করে ইমেইল ঠিকানা লিখুন।', code };
+    default:
+      return { message: 'অনুরোধটি সম্পন্ন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।', code };
+  }
+}
+
+function GoogleGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+      />
+    </svg>
+  );
+}
+
 export function AccountPanel({
   isAuthenticated,
   authEmail,
@@ -28,7 +125,8 @@ export function AccountPanel({
   onLogout,
   onNavigate,
 }: Props) {
-  const [name, setName] = useState(profile?.name || '');
+  // Existing profile state
+  const [name, setName] = useState(profile?.name || auth.currentUser?.displayName || '');
   const [phone, setPhone] = useState(profile?.phone || '');
   const [post, setPost] = useState(profile?.post || 'মেম্বার');
   const [union, setUnion] = useState(profile?.union || '');
@@ -37,46 +135,517 @@ export function AccountPanel({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
+  // Redesigned login / signup / forgot-password state
+  const [authTab, setAuthTab] = useState<'login' | 'signup'>('login');
+  const [forgotMode, setForgotMode] = useState(false);
+  const [authName, setAuthName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [activeAction, setActiveAction] = useState<'email' | 'google' | 'reset' | null>(null);
+  const [authError, setAuthError] = useState<AuthErrorState | null>(null);
+  const [authSuccess, setAuthSuccess] = useState<string | null>(null);
+
+  // Carry signup/display name smoothly into the existing profile-completion form
+  useEffect(() => {
+    if (isAuthenticated && !profile && !name) {
+      const candidateName = authName.trim() || auth.currentUser?.displayName || '';
+      if (candidateName) setName(candidateName);
+    }
+  }, [isAuthenticated, profile, authName, name]);
+
+  const switchTab = (next: 'login' | 'signup') => {
+    setAuthTab(next);
+    setForgotMode(false);
+    setAuthError(null);
+    setAuthSuccess(null);
+  };
+
+  const handleEmailLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthSuccess(null);
+    const rawId = email.trim();
+    if (!rawId) {
+      setAuthError({ message: 'অনুগ্রহ করে ইমেইল অথবা মোবাইল নম্বর লিখুন।' });
+      return;
+    }
+    if (!password) {
+      setAuthError({ message: 'অনুগ্রহ করে পাসওয়ার্ড লিখুন।' });
+      return;
+    }
+    const loginEmail = rawId.includes('@')
+      ? rawId
+      : validateBanglaPhone(rawId)
+        ? buildWorkerLoginEmail(rawId)
+        : rawId;
+    setActiveAction('email');
+    try {
+      await signInWithEmail(loginEmail, password);
+    } catch (err) {
+      setAuthError(mapAuthError(err));
+    } finally {
+      setActiveAction(null);
+    }
+  };
+
+  const handleEmailSignup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthSuccess(null);
+    if (!authName.trim()) {
+      setAuthError({ message: 'অনুগ্রহ করে আপনার পূর্ণ নাম লিখুন।' });
+      return;
+    }
+    if (!email.trim()) {
+      setAuthError({ message: 'অনুগ্রহ করে ইমেইল ঠিকানা লিখুন।' });
+      return;
+    }
+    if (password.length < 6) {
+      setAuthError({ message: 'পাসওয়ার্ডটি কমপক্ষে ৬ অক্ষরের হতে হবে।', code: 'auth/weak-password' });
+      return;
+    }
+    if (password !== confirmPassword) {
+      setAuthError({ message: 'পাসওয়ার্ড ও নিশ্চিত পাসওয়ার্ড এক নয়।' });
+      return;
+    }
+    setActiveAction('email');
+    try {
+      setName(authName.trim());
+      await signUpWithEmail(authName.trim(), email, password);
+    } catch (err) {
+      setAuthError(mapAuthError(err));
+    } finally {
+      setActiveAction(null);
+    }
+  };
+
+  const handlePasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthSuccess(null);
+    if (!email.trim()) {
+      setAuthError({ message: 'অনুগ্রহ করে আপনার অ্যাকাউন্টের ইমেইল ঠিকানা লিখুন।' });
+      return;
+    }
+    setActiveAction('reset');
+    try {
+      await resetPasswordByEmail(email);
+      setAuthSuccess(
+        'পাসওয়ার্ড রিসেট করার লিংক আপনার ইমেইলে পাঠানো হয়েছে। অনুগ্রহ করে ইনবক্স অথবা স্প্যাম ফোল্ডার চেক করুন।',
+      );
+    } catch (err) {
+      setAuthError(mapAuthError(err));
+    } finally {
+      setActiveAction(null);
+    }
+  };
+
+  const handleGoogleClick = async () => {
+    setAuthError(null);
+    setAuthSuccess(null);
+    setActiveAction('google');
+    try {
+      await onGoogleLogin();
+    } catch (err) {
+      setAuthError(mapAuthError(err));
+    } finally {
+      setActiveAction(null);
+    }
+  };
+
+  const isAuthBusy = activeAction !== null;
+
   if (!isAuthenticated) {
     return (
-      <div className="max-w-lg mx-auto my-8 rounded-3xl bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738] p-8 text-center space-y-5 shadow-sm">
-        <div className="w-16 h-16 mx-auto rounded-full bg-[#E6F4EA] dark:bg-[#16372A] text-[#006A4E] dark:text-[#19C37D] flex items-center justify-center">
-          <User className="w-8 h-8" />
+      <div className="max-w-md mx-auto my-4 sm:my-8 px-1">
+        <div className="rounded-3xl bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738] p-6 sm:p-8 shadow-sm space-y-6">
+          {/* Header */}
+          <div className="text-center space-y-2.5">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-[#E6F4EA] dark:bg-[#16372A] text-[#006A4E] dark:text-[#19C37D] flex items-center justify-center shadow-xs">
+              <User className="w-7 h-7" />
+            </div>
+            <h1 className="text-2xl sm:text-[28px] font-extrabold text-[#1A1A1A] dark:text-white leading-tight">
+              {forgotMode
+                ? 'পাসওয়ার্ড রিসেট করুন'
+                : authTab === 'signup'
+                  ? 'প্রার্থী (অ্যাডমিন) নিবন্ধন'
+                  : 'লগইন / অ্যাকাউন্ট খুলুন'}
+            </h1>
+            <p className="text-sm text-[#555555] dark:text-[#B6C7BE] leading-relaxed">
+              {forgotMode
+                ? 'আপনার নিবন্ধিত ইমেইল ঠিকানা দিন — আমরা পাসওয়ার্ড বদলানোর নিরাপদ লিংক পাঠাব।'
+                : authTab === 'signup'
+                  ? 'শুধুমাত্র নির্বাচনে অংশগ্রহণকারী প্রার্থী (অ্যাডমিন) এখানে নিবন্ধন করবেন। সুপার অ্যাডমিন অনুমোদনের পর আপনার প্রার্থী প্যানেল চালু হবে।'
+                  : 'সুপার অ্যাডমিন, অনুমোদিত প্রার্থী (অ্যাডমিন) এবং প্রার্থীর তৈরি করা মাঠ কর্মী অ্যাকাউন্ট দিয়ে লগইন করুন।'}
+            </p>
+          </div>
+
+          {/* Login / Signup Tabs (hidden while in forgot-password mode) */}
+          {!forgotMode && (
+            <div
+              role="tablist"
+              aria-label="লগইন ও প্রার্থী নিবন্ধন"
+              className="grid grid-cols-2 p-1 rounded-2xl bg-[#E6F4EA] dark:bg-[#0B1F17] border border-[#DCE6DE] dark:border-[#214738]"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={authTab === 'login'}
+                onClick={() => switchTab('login')}
+                className={`min-h-[42px] rounded-xl text-sm font-extrabold transition cursor-pointer ${
+                  authTab === 'login'
+                    ? 'bg-[#006A4E] text-white dark:bg-[#19C37D] dark:text-[#0B1F17] shadow-xs'
+                    : 'text-[#1A1A1A] dark:text-[#C5D4CB] hover:text-[#006A4E]'
+                }`}
+              >
+                লগইন
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={authTab === 'signup'}
+                onClick={() => switchTab('signup')}
+                className={`min-h-[42px] rounded-xl text-sm font-extrabold transition cursor-pointer ${
+                  authTab === 'signup'
+                    ? 'bg-[#006A4E] text-white dark:bg-[#19C37D] dark:text-[#0B1F17] shadow-xs'
+                    : 'text-[#1A1A1A] dark:text-[#C5D4CB] hover:text-[#006A4E]'
+                }`}
+              >
+                প্রার্থী নিবন্ধন
+              </button>
+            </div>
+          )}
+
+          {/* Error Banner */}
+          {authError && (
+            <div
+              role="alert"
+              className="rounded-2xl border border-[#D32F2F]/30 bg-[#D32F2F]/8 dark:bg-[#D32F2F]/15 px-4 py-3 flex items-start gap-2.5 text-left"
+            >
+              <AlertCircle className="w-5 h-5 text-[#D32F2F] dark:text-[#EF5350] shrink-0 mt-0.5" />
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-sm font-bold text-[#B71C1C] dark:text-[#FF8A80]">
+                  {authError.message}
+                </p>
+                {authError.code && (
+                  <p className="text-[11px] font-mono text-[#B71C1C]/80 dark:text-[#FFAB91] break-all">
+                    কোড: {authError.code}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Success Banner */}
+          {authSuccess && (
+            <div
+              role="status"
+              className="rounded-2xl border border-[#006A4E]/30 bg-[#E6F4EA] dark:bg-[#16372A] px-4 py-3 flex items-start gap-2.5 text-left"
+            >
+              <CheckCircle2 className="w-5 h-5 text-[#006A4E] dark:text-[#19C37D] shrink-0 mt-0.5" />
+              <p className="text-sm font-semibold text-[#00523C] dark:text-[#A7F3D0]">
+                {authSuccess}
+              </p>
+            </div>
+          )}
+
+          {/* Forgot Password Form */}
+          {forgotMode ? (
+            <form onSubmit={handlePasswordReset} noValidate className="space-y-4">
+              <div>
+                <label htmlFor="reset-email" className="block text-xs font-bold text-[#006A4E] dark:text-[#19C37D] mb-1.5">
+                  ইমেইল ঠিকানা
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-[#6B7A71] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="reset-email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="example@email.com"
+                    className={authInputCls}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isAuthBusy}
+                className="w-full rounded-full bg-[#006A4E] hover:bg-[#00523C] dark:bg-[#19C37D] dark:hover:bg-[#14A96C] dark:text-[#0B1F17] text-white font-extrabold text-base py-3.5 min-h-[52px] inline-flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60"
+              >
+                {activeAction === 'reset' ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    পাঠানো হচ্ছে...
+                  </>
+                ) : (
+                  'রিসেট লিংক পাঠান'
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotMode(false);
+                  setAuthError(null);
+                  setAuthSuccess(null);
+                }}
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 text-sm font-bold text-[#006A4E] dark:text-[#19C37D] hover:underline cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                লগইন পেজে ফিরে যান
+              </button>
+            </form>
+          ) : authTab === 'login' ? (
+            /* Email / Password Login Form */
+            <form onSubmit={handleEmailLogin} noValidate className="space-y-4">
+              <div>
+                <label htmlFor="login-email" className="block text-xs font-bold text-[#006A4E] dark:text-[#19C37D] mb-1.5">
+                  ইমেইল অথবা মোবাইল নম্বর
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-[#6B7A71] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="login-email"
+                    type="text"
+                    inputMode="email"
+                    autoComplete="username"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="example@email.com অথবা 017XXXXXXXX"
+                    className={authInputCls}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label htmlFor="login-password" className="block text-xs font-bold text-[#006A4E] dark:text-[#19C37D]">
+                    পাসওয়ার্ড
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotMode(true);
+                      setAuthError(null);
+                      setAuthSuccess(null);
+                    }}
+                    className="text-xs font-bold text-[#006A4E] dark:text-[#19C37D] hover:underline cursor-pointer"
+                  >
+                    পাসওয়ার্ড ভুলে গেছেন?
+                  </button>
+                </div>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-[#6B7A71] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="আপনার পাসওয়ার্ড লিখুন"
+                    className={`${authInputCls} pr-12`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl flex items-center justify-center text-[#6B7A71] hover:text-[#006A4E] dark:hover:text-[#19C37D] cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isAuthBusy}
+                className="w-full rounded-full bg-[#006A4E] hover:bg-[#00523C] dark:bg-[#19C37D] dark:hover:bg-[#14A96C] dark:text-[#0B1F17] text-white font-extrabold text-base py-3.5 min-h-[52px] inline-flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60"
+              >
+                {activeAction === 'email' ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    লগইন হচ্ছে...
+                  </>
+                ) : (
+                  <>
+                    <LogIn className="w-5 h-5" />
+                    লগইন করুন
+                  </>
+                )}
+              </button>
+            </form>
+          ) : (
+            /* Email / Password Signup Form — Candidate Admin ONLY */
+            <form onSubmit={handleEmailSignup} noValidate className="space-y-3.5">
+              <div className="rounded-2xl bg-[#E6F4EA] dark:bg-[#16372A] border border-[#006A4E]/20 px-4 py-3 text-xs text-[#1A1A1A] dark:text-[#E7F0EA] leading-relaxed">
+                <strong>প্রার্থী (অ্যাডমিন) নিবন্ধন:</strong> শুধুমাত্র প্রার্থীরা নিবন্ধন করতে পারবেন। মাঠ পর্যায়ের কর্মীরা নিবন্ধন করতে পারবেন না — অনুমোদিত প্রার্থী নিজের প্যানেল থেকে কর্মী অ্যাকাউন্ট তৈরি করে দেবেন।
+              </div>
+              <div>
+                <label htmlFor="signup-name" className="block text-xs font-bold text-[#006A4E] dark:text-[#19C37D] mb-1.5">
+                  প্রার্থীর পূর্ণ নাম
+                </label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-[#6B7A71] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="signup-name"
+                    type="text"
+                    autoComplete="name"
+                    required
+                    value={authName}
+                    onChange={(e) => setAuthName(e.target.value)}
+                    placeholder="যেমন: মোঃ রফিকুল ইসলাম"
+                    className={authInputCls}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="signup-email" className="block text-xs font-bold text-[#006A4E] dark:text-[#19C37D] mb-1.5">
+                  ইমেইল ঠিকানা
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-[#6B7A71] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="signup-email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="example@email.com"
+                    className={authInputCls}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="signup-password" className="block text-xs font-bold text-[#006A4E] dark:text-[#19C37D] mb-1.5">
+                  পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-[#6B7A71] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="signup-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড"
+                    className={`${authInputCls} pr-12`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl flex items-center justify-center text-[#6B7A71] hover:text-[#006A4E] dark:hover:text-[#19C37D] cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="signup-confirm" className="block text-xs font-bold text-[#006A4E] dark:text-[#19C37D] mb-1.5">
+                  পাসওয়ার্ড নিশ্চিত করুন
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-[#6B7A71] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="signup-confirm"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="পাসওয়ার্ডটি আবার লিখুন"
+                    className={`${authInputCls} pr-12`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((v) => !v)}
+                    aria-label={showConfirmPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl flex items-center justify-center text-[#6B7A71] hover:text-[#006A4E] dark:hover:text-[#19C37D] cursor-pointer"
+                  >
+                    {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isAuthBusy}
+                className="w-full rounded-full bg-[#006A4E] hover:bg-[#00523C] dark:bg-[#19C37D] dark:hover:bg-[#14A96C] dark:text-[#0B1F17] text-white font-extrabold text-base py-3.5 min-h-[52px] inline-flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60 mt-1"
+              >
+                {activeAction === 'email' ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    অ্যাকাউন্ট তৈরি হচ্ছে...
+                  </>
+                ) : (
+                  'অ্যাকাউন্ট খুলুন ও এগিয়ে যান'
+                )}
+              </button>
+            </form>
+          )}
+
+          {/* Divider + Existing Google Sign-in */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-3 text-xs font-bold text-[#6B7A71] dark:text-[#9AB0A3]">
+              <span className="h-px flex-1 bg-[#DCE6DE] dark:bg-[#214738]" />
+              অথবা
+              <span className="h-px flex-1 bg-[#DCE6DE] dark:bg-[#214738]" />
+            </div>
+
+            <button
+              type="button"
+              onClick={handleGoogleClick}
+              disabled={isAuthBusy}
+              className="w-full rounded-full border-2 border-[#DCE6DE] dark:border-[#214738] bg-[#FFFDF8] dark:bg-[#0B1F17] hover:border-[#006A4E] dark:hover:border-[#19C37D] text-[#1A1A1A] dark:text-white font-extrabold text-base py-3.5 min-h-[52px] inline-flex items-center justify-center gap-2.5 cursor-pointer transition disabled:opacity-60"
+            >
+              {activeAction === 'google' ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin text-[#006A4E] dark:text-[#19C37D]" />
+                  চালু হচ্ছে...
+                </>
+              ) : (
+                <>
+                  <GoogleGlyph />
+                  Google দিয়ে নিরাপদে লগইন করুন
+                </>
+              )}
+            </button>
+          </div>
+
+          {!forgotMode && authTab === 'login' && (
+            <div className="rounded-2xl bg-[#FFF8EC] dark:bg-[#0B1F17] border border-[#DCE6DE] dark:border-[#214738] px-4 py-3 text-xs text-[#555555] dark:text-[#B6C7BE] leading-relaxed text-center">
+              <strong className="text-[#006A4E] dark:text-[#19C37D]">মাঠ কর্মীদের জন্য:</strong> আপনার প্রার্থী (অ্যাডমিন)-এর দেওয়া <strong>মোবাইল নম্বর</strong> (অথবা ইমেইল) ও পাসওয়ার্ড দিয়ে উপরে লগইন করুন।
+            </div>
+          )}
+
+          <p className="text-xs text-center text-[#555555] dark:text-[#B6C7BE]">
+            সহায়তার জন্য কল / WhatsApp:{' '}
+            <span className="tabular-nums font-bold text-[#006A4E] dark:text-[#19C37D]">
+              {BRAND_INFO.phonePrimary}
+            </span>
+          </p>
         </div>
-        <h2 className="text-2xl sm:text-3xl font-extrabold text-[#1A1A1A] dark:text-white">
-          লগইন / অ্যাকাউন্ট খুলুন
-        </h2>
-        <p className="text-base text-[#555555] dark:text-[#B6C7BE]">
-          ভোটার স্লিপ, ভোটার হিসাব, ডিজাইন, প্রতিশ্রুতি ট্র্যাকার ও খাতা ব্যবহার করতে লগইন করুন। আপনার অ্যাকাউন্ট, অনুমোদন ও সব ডেটা একই কেন্দ্রীয় ডাটাবেসে নিরাপদে সংরক্ষিত থাকে।
-        </p>
-        <button
-          type="button"
-          onClick={async () => {
-            setBusy(true);
-            setMsg(null);
-            try {
-              await onGoogleLogin();
-            } catch {
-              setMsg('লগইন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।');
-            } finally {
-              setBusy(false);
-            }
-          }}
-          disabled={busy}
-          className="w-full rounded-full bg-[#006A4E] hover:bg-[#00523C] dark:bg-[#19C37D] dark:text-[#0B1F17] text-white font-extrabold text-base py-4 min-h-[54px] inline-flex items-center justify-center gap-2 cursor-pointer transition"
-        >
-          <LogIn className="w-5 h-5" />
-          {busy ? 'চালু হচ্ছে...' : 'Google দিয়ে নিরাপদে লগইন করুন'}
-        </button>
-        {msg && <p className="text-sm font-semibold text-[#D32F2F]">{msg}</p>}
-        <p className="text-xs text-[#555555] dark:text-[#B6C7BE]">
-          সহায়তার জন্য কল / WhatsApp: <span className="tabular-nums font-bold">{BRAND_INFO.phonePrimary}</span>
-        </p>
       </div>
     );
   }
 
-  // Signed in with Google, now complete Bangla profile for shared DB
+  // Signed in (Google or Email/Password), now complete Bangla profile for shared DB
   if (!profile) {
     const handleComplete = async (e: React.FormEvent) => {
       e.preventDefault();
@@ -100,11 +669,18 @@ export function AccountPanel({
         onSubmit={handleComplete}
         className="max-w-lg mx-auto my-8 rounded-3xl bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738] p-6 sm:p-8 space-y-4 shadow-sm"
       >
-        <h2 className="text-2xl font-extrabold text-[#006A4E] dark:text-[#19C37D]">
-          আপনার তথ্য সম্পন্ন করুন
-        </h2>
-        <p className="text-xs text-[#555555] dark:text-[#B6C7BE]">{authEmail}</p>
-        <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="আপনার পূর্ণ নাম *" className={inputCls} />
+        <div className="space-y-1.5">
+          <span className="inline-flex items-center rounded-full bg-[#E6F4EA] dark:bg-[#16372A] px-3 py-1 text-xs font-extrabold text-[#006A4E] dark:text-[#19C37D]">
+            প্রার্থী (অ্যাডমিন) নিবন্ধন
+          </span>
+          <h2 className="text-2xl font-extrabold text-[#006A4E] dark:text-[#19C37D]">
+            প্রার্থীর তথ্য সম্পন্ন করুন
+          </h2>
+          <p className="text-xs text-[#555555] dark:text-[#B6C7BE] leading-relaxed">
+            {authEmail} — জমা দেওয়ার পর আপনার আবেদন সুপার অ্যাডমিনের অনুমোদনের জন্য পাঠানো হবে।
+          </p>
+        </div>
+        <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="প্রার্থীর পূর্ণ নাম *" className={inputCls} />
         <input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="মোবাইল নম্বর (017XXXXXXXX) *" className={`${inputCls} tabular-nums`} />
         <select value={post} onChange={(e) => setPost(e.target.value)} className={inputCls}>
           <option value="চেয়ারম্যান">চেয়ারম্যান</option>
@@ -117,39 +693,89 @@ export function AccountPanel({
           <input value={union} onChange={(e) => setUnion(e.target.value)} placeholder="ইউনিয়ন / পৌরসভা" className={inputCls} />
           <input value={ward} onChange={(e) => setWard(e.target.value)} placeholder="ওয়ার্ড" className={inputCls} />
         </div>
+        <p className="text-xs rounded-xl bg-[#FFF8EC] dark:bg-[#0B1F17] border border-[#DCE6DE] dark:border-[#214738] px-3.5 py-2.5 text-[#555555] dark:text-[#B6C7BE]">
+          মাঠ পর্যায়ের কর্মীরা এই ফর্ম থেকে নিবন্ধন করবেন না — অনুমোদনের পর প্রার্থী নিজের প্যানেল থেকে কর্মী অ্যাকাউন্ট তৈরি করে দেবেন।
+        </p>
         {msg && <p className="text-sm font-semibold text-[#D32F2F]">{msg}</p>}
         <button type="submit" disabled={busy} className="w-full rounded-full bg-[#006A4E] text-white font-extrabold py-3.5 min-h-[52px] cursor-pointer">
-          {busy ? 'সংরক্ষণ হচ্ছে...' : 'অ্যাকাউন্ট জমা দিন'}
+          {busy ? 'আবেদন পাঠানো হচ্ছে...' : 'প্রার্থী হিসেবে আবেদন জমা দিন'}
         </button>
       </form>
     );
   }
 
-  // Pending / Suspended screen for non-admin users
-  if (profile.role !== 'admin' && profile.status !== 'approved') {
-    return <PendingApprovalScreen userName={profile.name} onLogout={onLogout} />;
+  const effectiveRole = getEffectiveRole(profile);
+  const superAdmin = isSuperAdminUser(profile);
+  const candidateAdmin = isApprovedAdmin(profile) && !superAdmin;
+  const fieldWorker = isApprovedWorker(profile);
+
+  // Pending / Rejected / Suspended screen for non-Super-Admin accounts
+  if (!superAdmin && profile.status !== 'approved') {
+    return (
+      <PendingApprovalScreen
+        userName={profile.name}
+        status={profile.status}
+        roleLabel={profile.role === 'worker' ? 'মাঠ পর্যায়ের কর্মী' : 'প্রার্থী (অ্যাডমিন)'}
+        onLogout={onLogout}
+      />
+    );
   }
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div className="rounded-3xl bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738] p-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-bold text-[#006A4E] dark:text-[#19C37D]">
-            {profile.role === 'admin' ? '👑 মাস্টার অ্যাডমিন' : profile.role === 'worker' ? 'কর্মী অ্যাকাউন্ট' : 'অনুমোদিত অ্যাকাউন্ট'}
-          </p>
-          <h2 className="text-2xl font-extrabold mt-0.5">{profile.name}</h2>
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-extrabold ${
+                superAdmin
+                  ? 'bg-[#D32F2F] text-white'
+                  : candidateAdmin
+                    ? 'bg-[#006A4E] text-white'
+                    : 'bg-[#E6F4EA] dark:bg-[#16372A] text-[#006A4E] dark:text-[#19C37D]'
+              }`}
+            >
+              {getRoleLabelBn(effectiveRole)}
+            </span>
+            <span className="inline-flex items-center rounded-full bg-[#E6F4EA] dark:bg-[#16372A] px-3 py-1 text-xs font-bold text-[#006A4E] dark:text-[#19C37D]">
+              {getStatusLabelBn(superAdmin ? 'approved' : profile.status)}
+            </span>
+          </div>
+          <h2 className="text-2xl font-extrabold">{profile.name}</h2>
           <p className="text-sm text-[#555555] dark:text-[#B6C7BE] tabular-nums">
-            {profile.phone} {profile.union ? `· ${profile.union}` : ''} {profile.ward ? `· ${profile.ward}` : ''}
+            {profile.phone}
+            {profile.email ? ` · ${profile.email}` : ''}
+            {profile.union ? ` · ${profile.union}` : ''}
+            {profile.ward ? ` · ওয়ার্ড ${profile.ward}` : ''}
+            {profile.assignedCenter ? ` · ${profile.assignedCenter}` : ''}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {profile.role === 'admin' && (
+          {superAdmin && (
             <button
               type="button"
               onClick={() => onNavigate('admin')}
               className="rounded-full bg-[#D32F2F] text-white font-bold px-5 py-2.5 min-h-[44px] inline-flex items-center gap-2 cursor-pointer"
             >
-              <Shield className="w-4 h-4" /> অ্যাডমিন প্যানেল
+              <Shield className="w-4 h-4" /> সুপার অ্যাডমিন প্যানেল
+            </button>
+          )}
+          {candidateAdmin && (
+            <button
+              type="button"
+              onClick={() => onNavigate('admin_panel')}
+              className="rounded-full bg-[#006A4E] text-white font-bold px-5 py-2.5 min-h-[44px] inline-flex items-center gap-2 cursor-pointer"
+            >
+              <Shield className="w-4 h-4" /> প্রার্থী অ্যাডমিন প্যানেল
+            </button>
+          )}
+          {fieldWorker && (
+            <button
+              type="button"
+              onClick={() => onNavigate('worker_dashboard')}
+              className="rounded-full bg-[#006A4E] text-white font-bold px-5 py-2.5 min-h-[44px] inline-flex items-center gap-2 cursor-pointer"
+            >
+              <User className="w-4 h-4" /> মাঠ কর্মী ড্যাশবোর্ড
             </button>
           )}
           <button

@@ -325,7 +325,15 @@ const POST_STATUS_META: Record<PostStatus, { label: string; cls: string }> = {
   cancelled: { label: 'বাতিল', cls: 'bg-slate-300 text-slate-700' },
 };
 
-export function PostSchedulerTool({ ownerUid, ownerName }: { ownerUid: string; ownerName: string }) {
+export function PostSchedulerTool({
+  ownerUid,
+  ownerName,
+  canApprove = false,
+}: {
+  ownerUid: string;
+  ownerName: string;
+  canApprove?: boolean;
+}) {
   const [posts, setPosts] = useState<ScheduledPostRecord[]>([]);
   const [platform, setPlatform] = useState<'facebook' | 'whatsapp' | 'both'>('both');
   const [templateType, setTemplateType] = useState('পরিচিতি');
@@ -356,6 +364,11 @@ export function PostSchedulerTool({ ownerUid, ownerName }: { ownerUid: string; o
 
   const markPosted = async (id: string) => {
     await updateScheduledPostStatus(id, 'posted');
+    load();
+  };
+
+  const handleModerate = async (id: string, nextStatus: 'approved' | 'cancelled') => {
+    await updateScheduledPostStatus(id, nextStatus, nextStatus === 'approved' ? 'প্রার্থী অ্যাডমিন কর্তৃক অনুমোদিত' : 'বাতিল করা হয়েছে');
     load();
   };
 
@@ -424,6 +437,24 @@ export function PostSchedulerTool({ ownerUid, ownerName }: { ownerUid: string; o
               </div>
               <p className="text-sm whitespace-pre-wrap">{p.content}</p>
               {p.adminNote && <p className="text-xs text-[#D32F2F] dark:text-[#EF5350]">অ্যাডমিন নোট: {p.adminNote}</p>}
+              {canApprove && (p.status === 'pending' || p.status === 'draft') && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleModerate(p.id, 'approved')}
+                    className="rounded-full bg-[#006A4E] text-white text-xs font-bold px-4 py-2 cursor-pointer"
+                  >
+                    অনুমোদন দিন
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleModerate(p.id, 'cancelled')}
+                    className="rounded-full bg-[#D32F2F]/12 text-[#D32F2F] text-xs font-bold px-4 py-2 cursor-pointer"
+                  >
+                    বাতিল করুন
+                  </button>
+                </div>
+              )}
               {isApproved && (
                 <div className="flex flex-wrap gap-2">
                   <a

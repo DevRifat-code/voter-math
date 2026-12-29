@@ -1,5 +1,14 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  updateProfile,
+} from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -9,7 +18,51 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const googleProvider = new GoogleAuthProvider();
 
 export const signInWithGoogle = () => signInWithPopup(auth, googleProvider);
+export const signInWithEmail = (email: string, password: string) =>
+  signInWithEmailAndPassword(auth, email.trim(), password);
+export const signUpWithEmail = async (name: string, email: string, password: string) => {
+  const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  if (name.trim()) {
+    try {
+      await updateProfile(credential.user, { displayName: name.trim() });
+    } catch {
+      // Non-fatal: profile-completion step collects the name as well
+    }
+  }
+  return credential;
+};
+export const resetPasswordByEmail = (email: string) =>
+  sendPasswordResetEmail(auth, email.trim());
 export const logOut = () => signOut(auth);
+
+/**
+ * Creates a Firebase Auth email/password account for a field worker using a secondary
+ * Firebase App instance so the currently signed-in Candidate Admin stays logged in.
+ */
+export const createWorkerAuthAccount = async (
+  name: string,
+  email: string,
+  tempPassword: string,
+): Promise<string> => {
+  const secondaryName = 'worker-creator';
+  const existing = getApps().find((a) => a.name === secondaryName);
+  const secondaryApp = existing ?? initializeApp(firebaseConfig, secondaryName);
+  const secondaryAuth = getAuth(secondaryApp);
+  try {
+    const credential = await createUserWithEmailAndPassword(secondaryAuth, email.trim(), tempPassword);
+    if (name.trim()) {
+      try {
+        await updateProfile(credential.user, { displayName: name.trim() });
+      } catch {
+        // Non-fatal
+      }
+    }
+    const workerUid = credential.user.uid;
+    return workerUid;
+  } finally {
+    await signOut(secondaryAuth).catch(() => {});
+  }
+};
 
 export enum OperationType {
   CREATE = 'create',

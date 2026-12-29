@@ -21,15 +21,19 @@ import {
   Users,
   WifiOff,
   Crown,
+  RefreshCw,
+  CheckCircle2,
 } from 'lucide-react';
 import { auth, logOut, signInWithGoogle } from './lib/firebase';
 import {
   createOrBootstrapUserProfile,
   fetchSampleVideos,
+  flushOfflineQueue,
   getUserProfile,
   pushWorkerLocation,
   updateOwnUserProfile,
 } from './lib/db';
+import { formatSyncStatusBn, readOfflineQueue } from './utils/offlineQueue';
 import { INITIAL_SAMPLE_VIDEOS } from './data/samples';
 import {
   BRAND_INFO,
@@ -39,7 +43,15 @@ import {
   type FeatureKey,
   type SampleVideoItem,
 } from './types/app';
-import { hasFeaturePermission } from './utils/electionMath';
+import {
+  getRoleLabelBn,
+  getTenantCandidateId,
+  hasFeaturePermission,
+  isApprovedAdmin,
+  isApprovedWorker,
+  isMasterAdminEmail,
+  isSuperAdminUser,
+} from './utils/electionMath';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PublicHome } from './components/PublicHome';
@@ -47,6 +59,8 @@ import { SampleVideoModal } from './components/SampleVideoModal';
 import { AccountPanel } from './components/AccountPanel';
 import { PendingApprovalScreen, PermissionLockScreen } from './components/PermissionLock';
 import { AdminPanel } from './components/AdminPanel';
+import { CandidateAdminPanel } from './components/CandidateAdminPanel';
+import { FieldWorkerDashboard } from './components/FieldWorkerDashboard';
 import { ParaCollectionTool, VoterCounterTool, VoterSlipMaker } from './components/tools/VoterTools';
 import { DesignMakerTool, WorkerIdCardTool } from './components/tools/DesignAndIdTools';
 import { PostSchedulerTool, PromiseTrackerTool, SixLedgersTool } from './components/tools/PromiseAndLedgerTools';
@@ -98,7 +112,44 @@ export default function App() {
 
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSPrompt, setShowIOSPrompt] = useState(false);
+  const [installDismissed, setInstallDismissed] = useState(false);
   const isOnline = useOnlineStatus();
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(() => readOfflineQueue().length);
+  const [syncingQueue, setSyncingQueue] = useState(false);
+  const [justSyncedMsg, setJustSyncedMsg] = useState<string | null>(null);
+
+  const runSync = async () => {
+    if (!navigator.onLine || syncingQueue) return;
+    const countBefore = readOfflineQueue().length;
+    if (countBefore === 0) return;
+    setSyncingQueue(true);
+    try {
+      const res = await flushOfflineQueue();
+      setPendingSyncCount(res.remaining);
+      if (res.synced > 0) {
+        setJustSyncedMsg(`${res.synced}টি অফলাইন এন্ট্রি সফলভাবে সিঙ্ক হয়েছে।`);
+        window.setTimeout(() => setJustSyncedMsg(null), 4000);
+      }
+    } finally {
+      setSyncingQueue(false);
+    }
+  };
+
+  useEffect(() => {
+    const refreshCount = () => setPendingSyncCount(readOfflineQueue().length);
+    window.addEventListener('vm-offline-queue-changed', refreshCount);
+    window.addEventListener('storage', refreshCount);
+    return () => {
+      window.removeEventListener('vm-offline-queue-changed', refreshCount);
+      window.removeEventListener('storage', refreshCount);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isOnline && firebaseUser && readOfflineQueue().length > 0) {
+      runSync();
+    }
+  }, [isOnline, firebaseUser?.uid]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -131,13 +182,17 @@ export default function App() {
       }
       try {
         let p = await getUserProfile(u.uid);
-        if (!p && u.email?.toLowerCase() === BRAND_INFO.adminEmail.toLowerCase()) {
+        if (!p && isMasterAdminEmail(u.email)) {
           p = await createOrBootstrapUserProfile({
             uid: u.uid,
-            email: u.email,
-            name: u.displayName || 'মাস্টার অ্যাডমিন',
+            email: u.email || BRAND_INFO.adminEmail,
+            name: u.displayName || 'সুপার অ্যাডমিন',
             phone: BRAND_INFO.phonePrimary,
           });
+        }
+        // Always ensure master admin email behaves as active super_admin in UI even for legacy role='admin' docs
+        if (p && isMasterAdminEmail(u.email)) {
+          p = { ...p, role: 'super_admin', status: 'approved', candidateId: p.uid, ownerAdminId: p.uid };
         }
         setProfile(p);
       } catch {
@@ -149,16 +204,19 @@ export default function App() {
     return unsub;
   }, []);
 
-  // Opt-in live worker GPS tracking (STRICTLY worker-only; NEVER tracks admin!)
+  // Opt-in DUTY-HOURS live worker GPS tracking (STRICTLY worker-only when BOTH locationConsent AND onDuty are ON; NEVER tracks admin!)
   useEffect(() => {
-    if (!profile || profile.role !== 'worker' || !profile.locationConsent) return;
+    if (!profile || profile.role !== 'worker' || !profile.locationConsent || !profile.onDuty) return;
     if (!navigator.geolocation) return;
+    const workerCandidateId = getTenantCandidateId(profile);
+    if (!workerCandidateId) return;
 
     const sendLoc = () => {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           pushWorkerLocation({
             uid: profile.uid,
+            candidateId: workerCandidateId,
             name: profile.name,
             roleLabel: profile.workerRoleLabel,
             area: profile.workerArea || profile.union,
@@ -166,6 +224,8 @@ export default function App() {
             lng: pos.coords.longitude,
             accuracy: pos.coords.accuracy,
             sharing: true,
+            onDuty: true,
+            dutyStartedAt: profile.dutyStartedAt || new Date().toISOString(),
           }).catch(() => {});
         },
         () => {},
@@ -176,7 +236,7 @@ export default function App() {
     sendLoc();
     const timer = window.setInterval(sendLoc, 60000);
     return () => window.clearInterval(timer);
-  }, [profile?.uid, profile?.role, profile?.locationConsent]);
+  }, [profile?.uid, profile?.role, profile?.locationConsent, profile?.onDuty]);
 
   const navigate = (next: AppView) => {
     setView(next);
@@ -192,6 +252,11 @@ export default function App() {
       if (el) el.scrollIntoView({ behavior: 'smooth' });
     }, 100);
   };
+
+  const isSuperAdmin = isSuperAdminUser(profile);
+  const isCandidateAdmin = isApprovedAdmin(profile) && !isSuperAdmin;
+  const isWorker = isApprovedWorker(profile);
+  const tenantCandidateId = getTenantCandidateId(profile) || firebaseUser?.uid || '';
 
   const renderProtectedTool = (feature: FeatureKey | null, node: React.ReactNode) => {
     // Guide and Song Studio demo are openly accessible without login for immediate utility
@@ -226,8 +291,15 @@ export default function App() {
         />
       );
     }
-    if (profile.role !== 'admin' && profile.status !== 'approved') {
-      return <PendingApprovalScreen userName={profile.name} onLogout={async () => { await logOut(); }} />;
+    if (!isSuperAdmin && profile.status !== 'approved') {
+      return (
+        <PendingApprovalScreen
+          userName={profile.name}
+          status={profile.status}
+          roleLabel={getRoleLabelBn(profile.role)}
+          onLogout={async () => { await logOut(); }}
+        />
+      );
     }
     if (!hasFeaturePermission(profile, feature)) {
       return (
@@ -283,9 +355,10 @@ export default function App() {
                   type="button"
                   onClick={() => (isInstallable ? install() : setShowIOSPrompt(true))}
                   aria-label="অ্যাপ ইনস্টল করুন"
-                  className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[#F2A900] text-[#1A1A1A] text-xs font-extrabold px-3 py-1.5 min-h-[36px] whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#F2A900] text-[#1A1A1A] text-xs font-extrabold px-2.5 sm:px-3 py-1.5 min-h-[34px] whitespace-nowrap cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5" /> ইনস্টল
+                  <Download className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">অ্যাপ ইনস্টল</span>
                 </button>
               )}
               <button
@@ -308,27 +381,99 @@ export default function App() {
               </a>
               <button
                 type="button"
-                onClick={() => navigate(profile?.role === 'admin' && view !== 'admin' ? 'admin' : 'account')}
+                onClick={() =>
+                  navigate(
+                    isSuperAdmin && view !== 'admin'
+                      ? 'admin'
+                      : isCandidateAdmin && view !== 'admin_panel'
+                        ? 'admin_panel'
+                        : isWorker && view !== 'worker_dashboard'
+                          ? 'worker_dashboard'
+                          : 'account',
+                  )
+                }
                 className="rounded-full border border-[#006A4E] dark:border-[#19C37D] text-[#006A4E] dark:text-[#19C37D] text-xs font-bold px-3 py-2 min-h-[36px] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
               >
-                {profile?.role === 'admin' ? <Crown className="w-3.5 h-3.5" /> : <User className="w-3.5 h-3.5" />}
-                <span>{!authReady ? '...' : profile?.role === 'admin' ? 'অ্যাডমিন' : firebaseUser ? 'অ্যাকাউন্ট' : 'লগইন'}</span>
+                {isSuperAdmin ? <Crown className="w-3.5 h-3.5" /> : <User className="w-3.5 h-3.5" />}
+                <span>
+                  {!authReady
+                    ? '...'
+                    : isSuperAdmin
+                      ? 'সুপার অ্যাডমিন'
+                      : isCandidateAdmin
+                        ? 'প্রার্থী প্যানেল'
+                        : isWorker
+                          ? 'কর্মী প্যানেল'
+                          : firebaseUser
+                            ? 'অ্যাকাউন্ট'
+                            : 'লগইন'}
+                </span>
               </button>
             </div>
           </div>
         </header>
 
-        {/* Worker live location indicator (only for consented worker) */}
-        {profile?.role === 'worker' && profile.locationConsent && (
+        {/* Worker duty-hours live location indicator */}
+        {profile?.role === 'worker' && profile.locationConsent && profile.onDuty && (
           <div className="no-print bg-[#E6F4EA] dark:bg-[#16372A] text-[#006A4E] dark:text-[#19C37D] text-xs font-bold text-center py-1 px-4">
-            কর্মী লাইভ লোকেশন শেয়ার চালু আছে
+            ডিউটি চালু — আপনার লাইভ অবস্থান শুধুমাত্র আপনার প্রার্থী অ্যাডমিন ও সুপার অ্যাডমিন দেখছেন
           </div>
         )}
 
-        {/* Offline indicator */}
-        {!isOnline && (
-          <div className="no-print bg-[#F2A900] text-[#1A1A1A] text-xs font-bold py-1.5 px-4 flex items-center justify-center gap-2">
-            <WifiOff className="w-4 h-4" /> অফলাইন মোড — সংরক্ষিত তথ্য দেখানো হচ্ছে।
+        {/* Mobile PWA Install Banner (always visible on mobile when installable or iOS) */}
+        {!isInstalled && !installDismissed && (isInstallable || isIOS) && (
+          <div className="no-print sm:hidden bg-[#006A4E] text-white px-3 py-2 flex items-center justify-between gap-2 text-xs">
+            <span className="font-bold">ভোটের মাঠ অ্যাপ ফোনে ইনস্টল করুন</span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => (isInstallable ? install() : setShowIOSPrompt(true))}
+                className="rounded-full bg-[#F2A900] text-[#1A1A1A] font-extrabold px-3 py-1 cursor-pointer inline-flex items-center gap-1"
+              >
+                <Download className="w-3 h-3" /> ইনস্টল করুন
+              </button>
+              <button
+                type="button"
+                onClick={() => setInstallDismissed(true)}
+                aria-label="বন্ধ করুন"
+                className="px-1.5 py-1 text-white/80 font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Offline & Sync Queue indicator */}
+        {(!isOnline || pendingSyncCount > 0 || justSyncedMsg) && (
+          <div
+            className={`no-print text-xs font-bold py-1.5 px-4 flex flex-wrap items-center justify-center gap-2 ${
+              !isOnline
+                ? 'bg-[#F2A900] text-[#1A1A1A]'
+                : pendingSyncCount > 0
+                  ? 'bg-[#FFF3CD] text-[#664D03]'
+                  : 'bg-[#E6F4EA] text-[#006A4E]'
+            }`}
+          >
+            {!isOnline ? (
+              <WifiOff className="w-4 h-4 shrink-0" />
+            ) : pendingSyncCount > 0 ? (
+              <RefreshCw className={`w-4 h-4 shrink-0 ${syncingQueue ? 'animate-spin' : ''}`} />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            )}
+            <span>
+              {justSyncedMsg || formatSyncStatusBn({ isOnline, pendingCount: pendingSyncCount, syncing: syncingQueue })}
+            </span>
+            {isOnline && pendingSyncCount > 0 && !syncingQueue && (
+              <button
+                type="button"
+                onClick={runSync}
+                className="rounded-full bg-[#006A4E] text-white px-3 py-0.5 text-[11px] font-bold cursor-pointer"
+              >
+                এখনই সিঙ্ক করুন
+              </button>
+            )}
           </div>
         )}
 
@@ -414,26 +559,100 @@ export default function App() {
               )}
 
               {view === 'admin' &&
-                (profile?.role === 'admin' ? (
-                  <AdminPanel samples={samples} onSamplesChanged={loadSamples} />
+                (isSuperAdmin && profile ? (
+                  <AdminPanel currentUser={profile} samples={samples} onSamplesChanged={loadSamples} />
                 ) : (
                   <PermissionLockScreen
-                    featureLabel="মাস্টার অ্যাডমিন প্যানেল"
+                    featureLabel="সুপার অ্যাডমিন প্যানেল"
                     isLoggedIn={Boolean(firebaseUser)}
                     onGoLogin={() => navigate('account')}
                   />
                 ))}
 
-              {view === 'slip' && renderProtectedTool('slip', <VoterSlipMaker ownerUid={firebaseUser?.uid || ''} />)}
-              {view === 'counter' && renderProtectedTool('counter', <VoterCounterTool ownerUid={firebaseUser?.uid || ''} />)}
-              {view === 'para' && renderProtectedTool('para', <ParaCollectionTool ownerUid={firebaseUser?.uid || ''} />)}
+              {view === 'admin_panel' &&
+                (isCandidateAdmin && profile ? (
+                  <CandidateAdminPanel profile={profile} onNavigate={navigate} />
+                ) : profile && !isSuperAdmin && profile.status !== 'approved' ? (
+                  <PendingApprovalScreen
+                    userName={profile.name}
+                    status={profile.status}
+                    roleLabel="প্রার্থী (অ্যাডমিন)"
+                    onLogout={async () => { await logOut(); navigate('home'); }}
+                  />
+                ) : (
+                  <PermissionLockScreen
+                    featureLabel="প্রার্থী (অ্যাডমিন) প্যানেল"
+                    isLoggedIn={Boolean(firebaseUser)}
+                    onGoLogin={() => navigate('account')}
+                  />
+                ))}
+
+              {view === 'worker_dashboard' &&
+                (isWorker && profile ? (
+                  <FieldWorkerDashboard
+                    profile={profile}
+                    onToggleDutyLocation={async (nextOnDuty, nextConsent) => {
+                      const nowIso = new Date().toISOString();
+                      const patch: Partial<AppUserProfile> = {
+                        locationConsent: nextConsent,
+                        onDuty: nextOnDuty && nextConsent,
+                        ...(nextOnDuty && nextConsent ? { dutyStartedAt: nowIso } : {}),
+                      };
+                      await updateOwnUserProfile(profile.uid, {
+                        locationConsent: Boolean(patch.locationConsent),
+                        onDuty: Boolean(patch.onDuty),
+                        ...(patch.dutyStartedAt ? { dutyStartedAt: patch.dutyStartedAt } : {}),
+                      });
+                      setProfile({ ...profile, ...patch });
+                      if ((!nextOnDuty || !nextConsent) && getTenantCandidateId(profile)) {
+                        // Immediately publish off-duty/stopped state so admin map clears worker right away
+                        pushWorkerLocation({
+                          uid: profile.uid,
+                          candidateId: getTenantCandidateId(profile),
+                          name: profile.name,
+                          roleLabel: profile.workerRoleLabel,
+                          area: profile.workerArea || profile.union,
+                          lat: 25.7985,
+                          lng: 88.4585,
+                          sharing: false,
+                          onDuty: false,
+                          dutyEndedAt: nowIso,
+                        }).catch(() => {});
+                      }
+                    }}
+                  />
+                ) : profile && !isSuperAdmin && profile.status !== 'approved' ? (
+                  <PendingApprovalScreen
+                    userName={profile.name}
+                    status={profile.status}
+                    roleLabel={getRoleLabelBn(profile.role)}
+                    onLogout={async () => { await logOut(); navigate('home'); }}
+                  />
+                ) : (
+                  <PermissionLockScreen
+                    featureLabel="মাঠ কর্মী ড্যাশবোর্ড"
+                    isLoggedIn={Boolean(firebaseUser)}
+                    onGoLogin={() => navigate('account')}
+                  />
+                ))}
+
+              {view === 'slip' && renderProtectedTool('slip', <VoterSlipMaker ownerUid={tenantCandidateId} />)}
+              {view === 'counter' && renderProtectedTool('counter', <VoterCounterTool ownerUid={tenantCandidateId} />)}
+              {view === 'para' && renderProtectedTool('para', <ParaCollectionTool ownerUid={tenantCandidateId} />)}
               {view === 'design' && renderProtectedTool('design', <DesignMakerTool />)}
-              {view === 'idcard' && renderProtectedTool('idcard', <WorkerIdCardTool ownerUid={firebaseUser?.uid || ''} />)}
-              {view === 'promise' && renderProtectedTool('promise', <PromiseTrackerTool ownerUid={firebaseUser?.uid || ''} />)}
-              {view === 'map' && renderProtectedTool('map', <MapAndMovementTool ownerUid={firebaseUser?.uid || ''} />)}
-              {view === 'khata' && renderProtectedTool('khata', <SixLedgersTool ownerUid={firebaseUser?.uid || ''} />)}
+              {view === 'idcard' && renderProtectedTool('idcard', <WorkerIdCardTool ownerUid={tenantCandidateId} />)}
+              {view === 'promise' && renderProtectedTool('promise', <PromiseTrackerTool ownerUid={tenantCandidateId} />)}
+              {view === 'map' && renderProtectedTool('map', <MapAndMovementTool ownerUid={tenantCandidateId} />)}
+              {view === 'khata' && renderProtectedTool('khata', <SixLedgersTool ownerUid={tenantCandidateId} />)}
               {view === 'posts' &&
-                renderProtectedTool('posts', <PostSchedulerTool ownerUid={firebaseUser?.uid || ''} ownerName={profile?.name || 'ব্যবহারকারী'} />)}
+                renderProtectedTool(
+                  'posts',
+                  <PostSchedulerTool
+                    ownerUid={tenantCandidateId}
+                    ownerName={profile?.name || 'প্রার্থী'}
+                    canApprove={isCandidateAdmin || isSuperAdmin}
+                  />,
+                )}
               {view === 'guide' && renderProtectedTool(null, <ElectionGuideTool />)}
               {view === 'song' && renderProtectedTool(null, <CampaignSongStudio />)}
             </div>

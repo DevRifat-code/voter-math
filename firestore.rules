@@ -23,7 +23,7 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    function isAdmin() {
+    function isSuperAdmin() {
       return isVerified() && request.auth.token.email == 'mdrifathossainpersonal@gmail.com';
     }
 
@@ -31,8 +31,41 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    function isOwner(uid) {
-      return isVerified() && request.auth.uid == uid;
+    function isAuthenticatedOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function callerDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isApprovedAdmin() {
+      return isSignedIn() && callerDoc().role == 'admin' && callerDoc().status == 'approved';
+    }
+
+    function isApprovedWorker() {
+      return isSignedIn() && callerDoc().role == 'worker' && callerDoc().status == 'approved';
+    }
+
+    function callerCandidateId() {
+      return callerDoc().get('candidateId', request.auth.uid);
+    }
+
+    function canAccessTenant(data) {
+      return isSuperAdmin()
+        || (isApprovedAdmin() && data.get('candidateId', data.get('ownerUid', '')) == request.auth.uid)
+        || (isApprovedWorker() && data.get('candidateId', data.get('ownerUid', '')) == callerCandidateId());
+    }
+
+    function isCreatingForCallerTenant(data) {
+      return (isApprovedAdmin()
+          && data.get('candidateId', '') == request.auth.uid
+          && data.get('ownerAdminId', '') == request.auth.uid
+          && data.get('ownerUid', '') == request.auth.uid)
+        || (isApprovedWorker()
+          && data.get('candidateId', '') == callerCandidateId()
+          && data.get('ownerAdminId', '') == callerCandidateId()
+          && data.get('ownerUid', '') == callerCandidateId());
     }
 
     function isOptionalString(data, field, maxLen) {
@@ -41,6 +74,10 @@ service cloud.firestore {
 
     function isOptionalNumber(data, field) {
       return !(field in data) || (data[field] is number);
+    }
+
+    function isOptionalTimestamp(data, field) {
+      return !(field in data) || (data[field] is timestamp);
     }
 
     function allPermissionsFalse(perms) {
@@ -81,15 +118,20 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'name', 'phone', 'role', 'status', 'locationConsent', 'permissions', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'uid', 'email', 'name', 'phone', 'post', 'union', 'ward', 'upazila',
-          'district', 'symbol', 'role', 'status', 'workerRoleLabel', 'workerArea',
-          'locationConsent', 'permissions', 'createdAt', 'updatedAt'
+          'district', 'symbol', 'role', 'requestedRole', 'status', 'candidateId',
+          'ownerAdminId', 'createdBy', 'approvedBy', 'approvedAt', 'assignedUnion',
+          'assignedWard', 'assignedCenter', 'workerRoleLabel', 'workerArea',
+          'locationConsent', 'onDuty', 'dutyStartedAt', 'permissions', 'createdAt', 'updatedAt'
         ])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.phone is string && data.phone.size() <= 24
-        && data.role in ['user', 'worker', 'admin']
-        && data.status in ['pending', 'approved', 'suspended']
+        && data.role in ['super_admin', 'admin', 'worker', 'user']
+        && data.status in ['pending', 'approved', 'suspended', 'rejected']
+        && (!('requestedRole' in data) || data.requestedRole in ['admin'])
         && data.locationConsent is bool
+        && (!('onDuty' in data) || data.onDuty is bool)
+        && isOptionalString(data, 'dutyStartedAt', 40)
         && isValidPermissionsMap(data.permissions)
         && isOptionalString(data, 'email', 200)
         && isOptionalString(data, 'post', 60)
@@ -98,8 +140,39 @@ service cloud.firestore {
         && isOptionalString(data, 'upazila', 80)
         && isOptionalString(data, 'district', 80)
         && isOptionalString(data, 'symbol', 80)
+        && isOptionalString(data, 'candidateId', 128)
+        && isOptionalString(data, 'ownerAdminId', 128)
+        && isOptionalString(data, 'createdBy', 128)
+        && isOptionalString(data, 'approvedBy', 128)
+        && isOptionalTimestamp(data, 'approvedAt')
+        && isOptionalString(data, 'assignedUnion', 120)
+        && isOptionalString(data, 'assignedWard', 30)
+        && isOptionalString(data, 'assignedCenter', 140)
         && isOptionalString(data, 'workerRoleLabel', 100)
         && isOptionalString(data, 'workerArea', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRegistrationRequest(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'phone', 'requestedRole', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'name', 'email', 'phone', 'post', 'union', 'ward',
+          'requestedRole', 'status', 'reviewedBy', 'reviewedAt', 'reviewNote',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 24
+        && data.requestedRole == 'admin'
+        && data.status in ['pending', 'approved', 'rejected']
+        && isOptionalString(data, 'post', 60)
+        && isOptionalString(data, 'union', 120)
+        && isOptionalString(data, 'ward', 30)
+        && isOptionalString(data, 'reviewedBy', 128)
+        && isOptionalTimestamp(data, 'reviewedAt')
+        && isOptionalString(data, 'reviewNote', 300)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -107,7 +180,7 @@ service cloud.firestore {
     function isValidOrder(data) {
       return data.keys().hasAll(['candidateName', 'post', 'union', 'contactPhone', 'quantity', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'ownerUid', 'candidateName', 'post', 'union', 'ward', 'upazila', 'district',
+          'ownerUid', 'candidateId', 'ownerAdminId', 'candidateName', 'post', 'union', 'ward', 'upazila', 'district',
           'hasSymbol', 'symbolName', 'sampleCode', 'videoType', 'quantity', 'voiceType',
           'narrationStyle', 'duration', 'messageFamily', 'messageEducation', 'messagePastWork',
           'messageProblems', 'messagePromises', 'slogan', 'photoChecklist', 'contactPhone',
@@ -120,6 +193,8 @@ service cloud.firestore {
         && data.quantity is string && data.quantity.size() >= 1 && data.quantity.size() <= 20
         && data.status in ['new', 'in_progress', 'delivered', 'cancelled']
         && isOptionalString(data, 'ownerUid', 128)
+        && isOptionalString(data, 'candidateId', 128)
+        && isOptionalString(data, 'ownerAdminId', 128)
         && isOptionalString(data, 'ward', 30)
         && isOptionalString(data, 'upazila', 80)
         && isOptionalString(data, 'district', 80)
@@ -170,13 +245,18 @@ service cloud.firestore {
     function isValidVoter(data) {
       return data.keys().hasAll(['ownerUid', 'name', 'para', 'stance', 'voted', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'ownerUid', 'name', 'guardian', 'voterNo', 'para', 'house',
+          'ownerUid', 'candidateId', 'ownerAdminId', 'createdByUid', 'surveyedByName', 'surveyedAt', 'name', 'guardian', 'voterNo', 'para', 'house',
           'center', 'ward', 'phone', 'stance', 'voted', 'note', 'createdAt', 'updatedAt'
         ])
         && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isOptionalString(data, 'candidateId', 128)
+        && isOptionalString(data, 'ownerAdminId', 128)
+        && isOptionalString(data, 'createdByUid', 128)
+        && isOptionalString(data, 'surveyedByName', 120)
+        && isOptionalString(data, 'surveyedAt', 30)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.para is string && data.para.size() >= 1 && data.para.size() <= 100
-        && data.stance in ['mine', 'thinking', 'hard', 'away']
+        && data.stance in ['mine', 'thinking', 'opponent', 'hard', 'away']
         && data.voted is bool
         && isOptionalString(data, 'guardian', 120)
         && isOptionalString(data, 'voterNo', 60)
@@ -192,10 +272,12 @@ service cloud.firestore {
     function isValidWorkerCard(data) {
       return data.keys().hasAll(['ownerUid', 'cardId', 'name', 'role', 'para', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'ownerUid', 'cardId', 'name', 'role', 'para', 'phone', 'bloodGroup',
+          'ownerUid', 'candidateId', 'ownerAdminId', 'cardId', 'name', 'role', 'para', 'phone', 'bloodGroup',
           'photoUrl', 'createdAt', 'updatedAt'
         ])
         && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isOptionalString(data, 'candidateId', 128)
+        && isOptionalString(data, 'ownerAdminId', 128)
         && data.cardId is string && data.cardId.size() >= 1 && data.cardId.size() <= 40
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.role is string && data.role.size() >= 1 && data.role.size() <= 80
@@ -210,10 +292,12 @@ service cloud.firestore {
     function isValidPromise(data) {
       return data.keys().hasAll(['ownerUid', 'title', 'para', 'category', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'ownerUid', 'title', 'para', 'location', 'audience', 'date',
+          'ownerUid', 'candidateId', 'ownerAdminId', 'title', 'para', 'location', 'audience', 'date',
           'category', 'status', 'note', 'createdAt', 'updatedAt'
         ])
         && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isOptionalString(data, 'candidateId', 128)
+        && isOptionalString(data, 'ownerAdminId', 128)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
         && data.para is string && data.para.size() >= 1 && data.para.size() <= 100
         && data.category in ['road', 'drain', 'water', 'education', 'health', 'drug', 'other']
@@ -229,9 +313,11 @@ service cloud.firestore {
     function isValidMapPin(data) {
       return data.keys().hasAll(['ownerUid', 'title', 'type', 'lat', 'lng', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'ownerUid', 'title', 'type', 'status', 'lat', 'lng', 'para', 'note', 'createdAt', 'updatedAt'
+          'ownerUid', 'candidateId', 'ownerAdminId', 'title', 'type', 'status', 'lat', 'lng', 'para', 'note', 'createdAt', 'updatedAt'
         ])
         && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isOptionalString(data, 'candidateId', 128)
+        && isOptionalString(data, 'ownerAdminId', 128)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && data.type in ['para', 'house', 'promise', 'meeting', 'center', 'worker']
         && data.lat is number && data.lat >= -90 && data.lat <= 90
@@ -246,9 +332,16 @@ service cloud.firestore {
     function isValidMovement(data) {
       return data.keys().hasAll(['ownerUid', 'date', 'place', 'para', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'ownerUid', 'date', 'place', 'para', 'metWith', 'result', 'nextStep', 'createdAt', 'updatedAt'
+          'ownerUid', 'candidateId', 'ownerAdminId', 'createdByUid', 'workerName', 'housesVisited', 'supportersFound', 'problems', 'date', 'place', 'para', 'metWith', 'result', 'nextStep', 'createdAt', 'updatedAt'
         ])
         && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isOptionalString(data, 'candidateId', 128)
+        && isOptionalString(data, 'ownerAdminId', 128)
+        && isOptionalString(data, 'createdByUid', 128)
+        && isOptionalString(data, 'workerName', 120)
+        && isOptionalNumber(data, 'housesVisited')
+        && isOptionalNumber(data, 'supportersFound')
+        && isOptionalString(data, 'problems', 400)
         && data.date is string && data.date.size() >= 1 && data.date.size() <= 30
         && data.place is string && data.place.size() >= 1 && data.place.size() <= 120
         && data.para is string && data.para.size() >= 1 && data.para.size() <= 100
@@ -262,9 +355,11 @@ service cloud.firestore {
     function isValidLedger(data) {
       return data.keys().hasAll(['ownerUid', 'type', 'title', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'ownerUid', 'type', 'title', 'subtitle', 'phone', 'para', 'amount', 'date', 'status', 'note', 'createdAt', 'updatedAt'
+          'ownerUid', 'candidateId', 'ownerAdminId', 'type', 'title', 'subtitle', 'phone', 'para', 'amount', 'date', 'status', 'note', 'createdAt', 'updatedAt'
         ])
         && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isOptionalString(data, 'candidateId', 128)
+        && isOptionalString(data, 'ownerAdminId', 128)
         && data.type in ['agent', 'worker', 'booth', 'meeting', 'expense', 'promise']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
         && isOptionalString(data, 'subtitle', 160)
@@ -281,10 +376,12 @@ service cloud.firestore {
     function isValidScheduledPost(data) {
       return data.keys().hasAll(['ownerUid', 'platform', 'content', 'scheduledFor', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'ownerUid', 'ownerName', 'platform', 'templateType', 'content',
+          'ownerUid', 'candidateId', 'ownerAdminId', 'ownerName', 'platform', 'templateType', 'content',
           'scheduledFor', 'status', 'adminNote', 'createdAt', 'updatedAt'
         ])
         && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isOptionalString(data, 'candidateId', 128)
+        && isOptionalString(data, 'ownerAdminId', 128)
         && data.platform in ['facebook', 'whatsapp', 'both']
         && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
         && data.scheduledFor is string && data.scheduledFor.size() >= 1 && data.scheduledFor.size() <= 40
@@ -299,14 +396,19 @@ service cloud.firestore {
     function isValidWorkerLocation(data) {
       return data.keys().hasAll(['uid', 'name', 'lat', 'lng', 'sharing', 'updatedAt'])
         && data.keys().hasOnly([
-          'uid', 'name', 'roleLabel', 'area', 'lat', 'lng', 'accuracy',
-          'placeLabel', 'sharing', 'trail', 'updatedAt'
+          'uid', 'candidateId', 'ownerAdminId', 'name', 'roleLabel', 'area', 'lat', 'lng', 'accuracy',
+          'placeLabel', 'sharing', 'onDuty', 'dutyStartedAt', 'dutyEndedAt', 'trail', 'updatedAt'
         ])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && isOptionalString(data, 'candidateId', 128)
+        && isOptionalString(data, 'ownerAdminId', 128)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.lat is number && data.lat >= -90 && data.lat <= 90
         && data.lng is number && data.lng >= -180 && data.lng <= 180
         && data.sharing is bool
+        && (!('onDuty' in data) || data.onDuty is bool)
+        && isOptionalString(data, 'dutyStartedAt', 40)
+        && isOptionalString(data, 'dutyEndedAt', 40)
         && isOptionalString(data, 'roleLabel', 100)
         && isOptionalString(data, 'area', 120)
         && isOptionalString(data, 'placeLabel', 160)
@@ -318,8 +420,9 @@ service cloud.firestore {
     function isValidCampaign(data) {
       return data.keys().hasAll(['ownerUid', 'updatedAt'])
         && data.keys().hasOnly([
-          'ownerUid', 'candidateName', 'post', 'union', 'ward', 'symbol', 'slogan',
-          'pressName', 'pressAddress', 'pressPhone', 'centerLat', 'centerLng', 'updatedAt'
+          'ownerUid', 'candidateName', 'post', 'union', 'ward', 'symbol', 'candidatePhotoUrl',
+          'votingDate', 'budgetLimit', 'slogan', 'pressName', 'pressAddress', 'pressPhone',
+          'centerLat', 'centerLng', 'updatedAt'
         ])
         && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
         && isOptionalString(data, 'candidateName', 120)
@@ -327,12 +430,137 @@ service cloud.firestore {
         && isOptionalString(data, 'union', 120)
         && isOptionalString(data, 'ward', 30)
         && isOptionalString(data, 'symbol', 80)
+        && isOptionalString(data, 'candidatePhotoUrl', 180000)
+        && isOptionalString(data, 'votingDate', 60)
+        && isOptionalNumber(data, 'budgetLimit')
         && isOptionalString(data, 'slogan', 160)
         && isOptionalString(data, 'pressName', 160)
         && isOptionalString(data, 'pressAddress', 220)
         && isOptionalString(data, 'pressPhone', 40)
         && isOptionalNumber(data, 'centerLat')
         && isOptionalNumber(data, 'centerLng')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCandidateVideo(data) {
+      return data.keys().hasAll(['candidateId', 'ownerAdminId', 'title', 'videoUrl', 'visibleToWorkers', 'uploadedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'candidateId', 'ownerAdminId', 'orderId', 'title', 'videoUrl', 'thumbnailUrl',
+          'description', 'visibleToWorkers', 'uploadedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.candidateId is string && data.candidateId.size() >= 1 && data.candidateId.size() <= 128
+        && data.ownerAdminId is string && data.ownerAdminId.size() >= 1 && data.ownerAdminId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.videoUrl is string && data.videoUrl.size() >= 4 && data.videoUrl.size() <= 500
+        && data.visibleToWorkers is bool
+        && data.uploadedByUid is string && data.uploadedByUid.size() >= 1 && data.uploadedByUid.size() <= 128
+        && isOptionalString(data, 'orderId', 128)
+        && isOptionalString(data, 'thumbnailUrl', 500)
+        && isOptionalString(data, 'description', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPosterOrder(data) {
+      return data.keys().hasAll(['candidateId', 'ownerAdminId', 'candidateName', 'quantity', 'sizeType', 'contactPhone', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'candidateId', 'ownerAdminId', 'candidateName', 'quantity', 'sizeType', 'notes',
+          'contactPhone', 'status', 'finalDesignUrl', 'designTitle', 'createdAt', 'updatedAt'
+        ])
+        && data.candidateId is string && data.candidateId.size() >= 1 && data.candidateId.size() <= 128
+        && data.ownerAdminId is string && data.ownerAdminId.size() >= 1 && data.ownerAdminId.size() <= 128
+        && data.candidateName is string && data.candidateName.size() >= 1 && data.candidateName.size() <= 120
+        && data.quantity is string && data.quantity.size() >= 1 && data.quantity.size() <= 40
+        && data.sizeType is string && data.sizeType.size() >= 1 && data.sizeType.size() <= 80
+        && data.contactPhone is string && data.contactPhone.size() <= 24
+        && data.status in ['pending', 'in_progress', 'delivered', 'cancelled']
+        && isOptionalString(data, 'notes', 600)
+        && isOptionalString(data, 'finalDesignUrl', 500)
+        && isOptionalString(data, 'designTitle', 140)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkerTask(data) {
+      return data.keys().hasAll(['candidateId', 'ownerAdminId', 'title', 'dueDate', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'candidateId', 'ownerAdminId', 'assignedWorkerUid', 'assignedWorkerName', 'title',
+          'area', 'dueDate', 'instructions', 'status', 'completedByUid', 'completedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.candidateId is string && data.candidateId.size() >= 1 && data.candidateId.size() <= 128
+        && data.ownerAdminId is string && data.ownerAdminId.size() >= 1 && data.ownerAdminId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.dueDate is string && data.dueDate.size() >= 1 && data.dueDate.size() <= 30
+        && data.status in ['pending', 'completed']
+        && isOptionalString(data, 'assignedWorkerUid', 128)
+        && isOptionalString(data, 'assignedWorkerName', 120)
+        && isOptionalString(data, 'area', 140)
+        && isOptionalString(data, 'instructions', 500)
+        && isOptionalString(data, 'completedByUid', 128)
+        && isOptionalTimestamp(data, 'completedAt')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCenterReport(data) {
+      return data.keys().hasAll(['candidateId', 'ownerAdminId', 'centerName', 'totalVoters', 'votesCast', 'myVotes', 'opponentVotes', 'updatedAt'])
+        && data.keys().hasOnly([
+          'candidateId', 'ownerAdminId', 'centerName', 'ward', 'totalVoters', 'votesCast',
+          'myVotes', 'opponentVotes', 'otherVotes', 'updatedByUid', 'updatedByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.candidateId is string && data.candidateId.size() >= 1 && data.candidateId.size() <= 128
+        && data.ownerAdminId is string && data.ownerAdminId.size() >= 1 && data.ownerAdminId.size() <= 128
+        && data.centerName is string && data.centerName.size() >= 1 && data.centerName.size() <= 140
+        && data.totalVoters is number && data.totalVoters >= 0
+        && data.votesCast is number && data.votesCast >= 0
+        && data.myVotes is number && data.myVotes >= 0
+        && data.opponentVotes is number && data.opponentVotes >= 0
+        && isOptionalNumber(data, 'otherVotes')
+        && isOptionalString(data, 'ward', 30)
+        && isOptionalString(data, 'updatedByUid', 128)
+        && isOptionalString(data, 'updatedByName', 120)
+        && isOptionalTimestamp(data, 'createdAt')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotice(data) {
+      return data.keys().hasAll(['scope', 'authorUid', 'authorName', 'title', 'body', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'scope', 'candidateId', 'ownerAdminId', 'authorUid', 'authorName', 'title', 'body',
+          'createdAt', 'updatedAt'
+        ])
+        && data.scope in ['global', 'candidate']
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 1000
+        && isOptionalString(data, 'candidateId', 128)
+        && isOptionalString(data, 'ownerAdminId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['candidateId', 'ownerAdminId', 'orderType', 'title', 'totalAmount', 'paidAmount', 'dueAmount', 'paymentDate', 'paymentMethod', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'candidateId', 'ownerAdminId', 'orderId', 'orderType', 'title',
+          'totalAmount', 'paidAmount', 'dueAmount', 'paymentDate', 'paymentMethod',
+          'note', 'createdAt', 'updatedAt'
+        ])
+        && data.candidateId is string && data.candidateId.size() >= 1 && data.candidateId.size() <= 128
+        && data.ownerAdminId is string && data.ownerAdminId.size() >= 1 && data.ownerAdminId.size() <= 128
+        && isOptionalString(data, 'orderId', 128)
+        && data.orderType in ['video', 'poster', 'other']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.totalAmount is number && data.totalAmount >= 0
+        && data.paidAmount is number && data.paidAmount >= 0
+        && data.dueAmount is number && data.dueAmount >= 0
+        && data.paymentDate is string && data.paymentDate.size() >= 1 && data.paymentDate.size() <= 30
+        && data.paymentMethod in ['নগদ', 'বিকাশ', 'নগদ অ্যাপ', 'রকেট', 'ব্যাংক', 'অন্যান্য']
+        && isOptionalString(data, 'note', 400)
+        && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
@@ -346,44 +574,106 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    // USERS: Strict role hierarchy + no self-escalation + Candidate Admin worker creation
     match /users/{uid} {
-      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isValidId(uid) && (
+        isSuperAdmin()
+        || isAuthenticatedOwner(uid)
+        || (isApprovedAdmin() && existing().get('candidateId', '') == request.auth.uid && existing().role == 'worker')
+      );
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid && resource.data.role == 'worker');
       allow create: if isValidId(uid) && isValidUserDoc(incoming())
         && incoming().uid == uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          isAdmin() || (
-            isOwner(uid)
+          isSuperAdmin()
+          // Candidate Admin self-registration (pending only, zero permissions, no self-escalation)
+          || (
+            isAuthenticatedOwner(uid)
             && incoming().role == 'user'
+            && incoming().get('requestedRole', 'admin') == 'admin'
             && incoming().status == 'pending'
+            && incoming().get('candidateId', uid) == uid
+            && incoming().get('ownerAdminId', uid) == uid
+            && !('approvedBy' in incoming())
+            && !('approvedAt' in incoming())
             && incoming().locationConsent == false
             && allPermissionsFalse(incoming().permissions)
+          )
+          // Approved Candidate Admin creating a field worker strictly under own candidateId
+          || (
+            isApprovedAdmin()
+            && incoming().role == 'worker'
+            && incoming().status == 'approved'
+            && incoming().get('candidateId', '') == request.auth.uid
+            && incoming().get('ownerAdminId', '') == request.auth.uid
+            && incoming().get('createdBy', '') == request.auth.uid
+            && incoming().locationConsent == false
           )
         );
       allow update: if isValidId(uid) && isValidUserDoc(incoming())
         && incoming().updatedAt == request.time
         && (
-          isAdmin() || (
-            isOwner(uid)
+          isSuperAdmin()
+          // User updating own basic profile fields only (role/status/tenant/permissions locked)
+          || (
+            isAuthenticatedOwner(uid)
             && incoming().uid == existing().uid
             && incoming().role == existing().role
             && incoming().status == existing().status
             && incoming().permissions == existing().permissions
+            && incoming().get('candidateId', '') == existing().get('candidateId', '')
+            && incoming().get('ownerAdminId', '') == existing().get('ownerAdminId', '')
             && incoming().createdAt == existing().createdAt
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'phone', 'post', 'union', 'ward', 'upazila',
-              'district', 'symbol', 'locationConsent', 'updatedAt'
+              'district', 'symbol', 'locationConsent', 'onDuty', 'dutyStartedAt', 'updatedAt'
             ])
           )
+          // Approved Candidate Admin toggling active/suspended ONLY on their own worker
+          || (
+            isApprovedAdmin()
+            && existing().role == 'worker'
+            && existing().get('candidateId', '') == request.auth.uid
+            && incoming().role == existing().role
+            && incoming().get('candidateId', '') == existing().get('candidateId', '')
+            && incoming().get('ownerAdminId', '') == existing().get('ownerAdminId', '')
+            && incoming().status in ['approved', 'suspended']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
         );
-      allow delete: if isValidId(uid) && isAdmin();
+      allow delete: if isValidId(uid) && isSuperAdmin();
     }
 
+    // REGISTRATION REQUESTS: Candidate Admin self-registration notifications (Super Admin approves/rejects)
+    match /registrationRequests/{reqId} {
+      allow get: if isValidId(reqId) && (isSuperAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(reqId) && isSignedIn() && isValidRegistrationRequest(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().requestedRole == 'admin'
+        && incoming().status == 'pending'
+        && !('reviewedBy' in incoming())
+        && !('reviewedAt' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(reqId) && isSuperAdmin() && isValidRegistrationRequest(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(reqId) && isSuperAdmin();
+    }
+
+    // ORDERS: Public create, Super Admin manages all, Candidate Admin views only own orders
     match /orders/{orderId} {
-      allow get: if isValidId(orderId) && (isAdmin() || (isVerified() && existing().get('ownerUid', '') == request.auth.uid));
-      allow list: if isAdmin() || (isVerified() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isValidId(orderId) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && existing().get('candidateId', existing().get('ownerUid', '')) == request.auth.uid)
+      );
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid);
       allow create: if isValidId(orderId) && isValidOrder(incoming())
         && incoming().status == 'new'
         && incoming().createdAt == request.time
@@ -391,228 +681,408 @@ service cloud.firestore {
         && (
           !('ownerUid' in incoming())
           || incoming().ownerUid == ''
-          || (isVerified() && incoming().ownerUid == request.auth.uid)
+          || (isSignedIn() && incoming().ownerUid == request.auth.uid)
+        )
+        && (
+          !('candidateId' in incoming())
+          || incoming().candidateId == ''
+          || (isSignedIn() && incoming().candidateId == request.auth.uid)
         );
-      allow update: if isValidId(orderId) && isAdmin() && isValidOrder(incoming())
+      allow update: if isValidId(orderId) && isSuperAdmin() && isValidOrder(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(orderId) && isAdmin();
+      allow delete: if isValidId(orderId) && isSuperAdmin();
     }
 
     match /sampleVideos/{sampleId} {
       allow get: if isValidId(sampleId);
       allow list: if true;
-      allow create: if isValidId(sampleId) && isAdmin() && isValidSampleVideo(incoming()) && incoming().updatedAt == request.time;
-      allow update: if isValidId(sampleId) && isAdmin() && isValidSampleVideo(incoming()) && incoming().updatedAt == request.time;
-      allow delete: if isValidId(sampleId) && isAdmin();
+      allow create: if isValidId(sampleId) && isSuperAdmin() && isValidSampleVideo(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isValidId(sampleId) && isSuperAdmin() && isValidSampleVideo(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isValidId(sampleId) && isSuperAdmin();
     }
 
+    // TENANT-ISOLATED VOTERS (Candidate Admin + own assigned workers ONLY)
     match /voters/{voterId} {
-      allow get: if isValidId(voterId) && (isAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
-      allow list: if isAdmin() || (isVerified() && resource.data.ownerUid == request.auth.uid);
-      allow create: if isValidId(voterId) && isVerified() && isValidVoter(incoming())
-        && incoming().ownerUid == request.auth.uid
+      allow get: if isValidId(voterId) && canAccessTenant(existing());
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid)
+        || (isApprovedWorker() && resource.data.candidateId == callerCandidateId());
+      allow create: if isValidId(voterId) && isValidVoter(incoming())
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || isCreatingForCallerTenant(incoming()));
       allow update: if isValidId(voterId) && isValidVoter(incoming())
         && incoming().updatedAt == request.time
         && incoming().createdAt == existing().createdAt
-        && (
-          isAdmin() || (
-            isVerified()
-            && existing().ownerUid == request.auth.uid
-            && incoming().ownerUid == existing().ownerUid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'guardian', 'voterNo', 'para', 'house',
-              'center', 'ward', 'phone', 'stance', 'voted', 'note', 'updatedAt'
-            ])
-          )
-        );
-      allow delete: if isValidId(voterId) && isAdmin();
+        && incoming().get('candidateId', '') == existing().get('candidateId', '')
+        && incoming().get('ownerAdminId', '') == existing().get('ownerAdminId', '')
+        && canAccessTenant(existing());
+      allow delete: if isValidId(voterId) && isSuperAdmin();
     }
 
+    // TENANT-ISOLATED WORKER CARDS (Candidate Admin creates; own workers can read)
     match /workers/{workerId} {
-      allow get: if isValidId(workerId) && (isAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
-      allow list: if isAdmin() || (isVerified() && resource.data.ownerUid == request.auth.uid);
-      allow create: if isValidId(workerId) && isVerified() && isValidWorkerCard(incoming())
-        && incoming().ownerUid == request.auth.uid
+      allow get: if isValidId(workerId) && canAccessTenant(existing());
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid)
+        || (isApprovedWorker() && resource.data.candidateId == callerCandidateId());
+      allow create: if isValidId(workerId) && isValidWorkerCard(incoming())
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (
+            isApprovedAdmin()
+            && incoming().get('candidateId', '') == request.auth.uid
+            && incoming().get('ownerAdminId', '') == request.auth.uid
+            && incoming().ownerUid == request.auth.uid
+          )
+        );
       allow update: if isValidId(workerId) && isValidWorkerCard(incoming())
         && incoming().updatedAt == request.time
         && incoming().createdAt == existing().createdAt
+        && incoming().get('candidateId', '') == existing().get('candidateId', '')
         && (
-          isAdmin() || (
-            isVerified()
-            && existing().ownerUid == request.auth.uid
-            && incoming().ownerUid == existing().ownerUid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'role', 'para', 'phone', 'bloodGroup', 'photoUrl', 'updatedAt'
-            ])
-          )
+          isSuperAdmin()
+          || (isApprovedAdmin() && existing().get('candidateId', existing().ownerUid) == request.auth.uid)
         );
-      allow delete: if isValidId(workerId) && isAdmin();
+      allow delete: if isValidId(workerId) && isSuperAdmin();
     }
 
+    // TENANT-ISOLATED PROMISES
     match /promises/{promiseId} {
-      allow get: if isValidId(promiseId) && (isAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
-      allow list: if isAdmin() || (isVerified() && resource.data.ownerUid == request.auth.uid);
-      allow create: if isValidId(promiseId) && isVerified() && isValidPromise(incoming())
-        && incoming().ownerUid == request.auth.uid
+      allow get: if isValidId(promiseId) && canAccessTenant(existing());
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid)
+        || (isApprovedWorker() && resource.data.candidateId == callerCandidateId());
+      allow create: if isValidId(promiseId) && isValidPromise(incoming())
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || isCreatingForCallerTenant(incoming()));
       allow update: if isValidId(promiseId) && isValidPromise(incoming())
         && incoming().updatedAt == request.time
         && incoming().createdAt == existing().createdAt
-        && (
-          isAdmin() || (
-            isVerified()
-            && existing().ownerUid == request.auth.uid
-            && incoming().ownerUid == existing().ownerUid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'para', 'location', 'audience', 'date', 'category', 'status', 'note', 'updatedAt'
-            ])
-          )
-        );
-      allow delete: if isValidId(promiseId) && isAdmin();
+        && incoming().get('candidateId', '') == existing().get('candidateId', '')
+        && canAccessTenant(existing());
+      allow delete: if isValidId(promiseId) && isSuperAdmin();
     }
 
+    // TENANT-ISOLATED MAP PINS
     match /mapPins/{pinId} {
-      allow get: if isValidId(pinId) && (isAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
-      allow list: if isAdmin() || (isVerified() && resource.data.ownerUid == request.auth.uid);
-      allow create: if isValidId(pinId) && isVerified() && isValidMapPin(incoming())
-        && incoming().ownerUid == request.auth.uid
+      allow get: if isValidId(pinId) && canAccessTenant(existing());
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid)
+        || (isApprovedWorker() && resource.data.candidateId == callerCandidateId());
+      allow create: if isValidId(pinId) && isValidMapPin(incoming())
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || isCreatingForCallerTenant(incoming()));
       allow update: if isValidId(pinId) && isValidMapPin(incoming())
         && incoming().updatedAt == request.time
         && incoming().createdAt == existing().createdAt
-        && (
-          isAdmin() || (
-            isVerified()
-            && existing().ownerUid == request.auth.uid
-            && incoming().ownerUid == existing().ownerUid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'type', 'status', 'lat', 'lng', 'para', 'note', 'updatedAt'
-            ])
-          )
-        );
-      allow delete: if isValidId(pinId) && isAdmin();
+        && incoming().get('candidateId', '') == existing().get('candidateId', '')
+        && canAccessTenant(existing());
+      allow delete: if isValidId(pinId) && isSuperAdmin();
     }
 
+    // TENANT-ISOLATED FIELD MOVEMENTS / DAILY REPORTS
     match /movements/{moveId} {
-      allow get: if isValidId(moveId) && (isAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
-      allow list: if isAdmin() || (isVerified() && resource.data.ownerUid == request.auth.uid);
-      allow create: if isValidId(moveId) && isVerified() && isValidMovement(incoming())
-        && incoming().ownerUid == request.auth.uid
+      allow get: if isValidId(moveId) && canAccessTenant(existing());
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid)
+        || (isApprovedWorker() && resource.data.candidateId == callerCandidateId());
+      allow create: if isValidId(moveId) && isValidMovement(incoming())
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || isCreatingForCallerTenant(incoming()));
       allow update: if isValidId(moveId) && isValidMovement(incoming())
         && incoming().updatedAt == request.time
         && incoming().createdAt == existing().createdAt
-        && (
-          isAdmin() || (
-            isVerified()
-            && existing().ownerUid == request.auth.uid
-            && incoming().ownerUid == existing().ownerUid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'date', 'place', 'para', 'metWith', 'result', 'nextStep', 'updatedAt'
-            ])
-          )
-        );
-      allow delete: if isValidId(moveId) && isAdmin();
+        && incoming().get('candidateId', '') == existing().get('candidateId', '')
+        && canAccessTenant(existing());
+      allow delete: if isValidId(moveId) && isSuperAdmin();
     }
 
+    // TENANT-ISOLATED LEDGERS / BUDGET (Strictly Candidate Admin only; workers cannot view budget)
     match /ledgers/{entryId} {
-      allow get: if isValidId(entryId) && (isAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
-      allow list: if isAdmin() || (isVerified() && resource.data.ownerUid == request.auth.uid);
-      allow create: if isValidId(entryId) && isVerified() && isValidLedger(incoming())
-        && incoming().ownerUid == request.auth.uid
+      allow get: if isValidId(entryId) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && existing().get('candidateId', existing().ownerUid) == request.auth.uid)
+      );
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid);
+      allow create: if isValidId(entryId) && isValidLedger(incoming())
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (
+            isApprovedAdmin()
+            && incoming().get('candidateId', '') == request.auth.uid
+            && incoming().get('ownerAdminId', '') == request.auth.uid
+            && incoming().ownerUid == request.auth.uid
+          )
+        );
       allow update: if isValidId(entryId) && isValidLedger(incoming())
         && incoming().updatedAt == request.time
         && incoming().createdAt == existing().createdAt
+        && incoming().get('candidateId', '') == existing().get('candidateId', '')
         && (
-          isAdmin() || (
-            isVerified()
-            && existing().ownerUid == request.auth.uid
-            && incoming().ownerUid == existing().ownerUid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'subtitle', 'phone', 'para', 'amount', 'date', 'status', 'note', 'updatedAt'
-            ])
-          )
+          isSuperAdmin()
+          || (isApprovedAdmin() && existing().get('candidateId', existing().ownerUid) == request.auth.uid)
         );
-      allow delete: if isValidId(entryId) && isAdmin();
+      allow delete: if isValidId(entryId) && isSuperAdmin();
     }
 
+    // SCHEDULED POSTS
     match /scheduledPosts/{postId} {
-      allow get: if isValidId(postId) && (isAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
-      allow list: if isAdmin() || (isVerified() && resource.data.ownerUid == request.auth.uid);
-      allow create: if isValidId(postId) && isVerified() && isValidScheduledPost(incoming())
-        && incoming().ownerUid == request.auth.uid
+      allow get: if isValidId(postId) && canAccessTenant(existing());
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid);
+      allow create: if isValidId(postId) && isValidScheduledPost(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (isAdmin() || incoming().status in ['draft', 'pending']);
+        && (
+          isSuperAdmin()
+          || (
+            isApprovedAdmin()
+            && incoming().get('candidateId', '') == request.auth.uid
+            && incoming().get('ownerAdminId', '') == request.auth.uid
+            && incoming().ownerUid == request.auth.uid
+            && incoming().status in ['draft', 'pending']
+          )
+        );
       allow update: if isValidId(postId) && isValidScheduledPost(incoming())
         && incoming().updatedAt == request.time
         && incoming().createdAt == existing().createdAt
         && (
-          isAdmin() || (
-            isVerified()
-            && existing().ownerUid == request.auth.uid
-            && incoming().ownerUid == existing().ownerUid
+          isSuperAdmin()
+          || (
+            isApprovedAdmin()
+            && existing().get('candidateId', existing().ownerUid) == request.auth.uid
+            && incoming().get('candidateId', '') == existing().get('candidateId', '')
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'platform', 'templateType', 'content', 'scheduledFor', 'status', 'updatedAt'
+              'platform', 'templateType', 'content', 'scheduledFor', 'status', 'adminNote', 'updatedAt'
             ])
-            && (
-              (existing().status in ['draft', 'pending'] && incoming().status in ['draft', 'pending'])
-              || (existing().status in ['approved', 'due'] && incoming().status in ['approved', 'due', 'posted'])
-            )
+            && incoming().status in ['draft', 'pending', 'approved', 'due', 'posted', 'cancelled']
           )
         );
-      allow delete: if isValidId(postId) && isAdmin();
+      allow delete: if isValidId(postId) && isSuperAdmin();
     }
 
+    // WORKER LIVE LOCATIONS (Duty-hours opt-in worker only; Super Admin + owning Candidate Admin read; Admins never tracked)
     match /workerLocations/{uid} {
-      allow get: if isValidId(uid) && isAdmin();
-      allow list: if isAdmin();
-      allow create: if isValidId(uid) && isOwner(uid) && !isAdmin()
+      allow get: if isValidId(uid) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && existing().get('candidateId', '') == request.auth.uid)
+      );
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid);
+      allow create: if isValidId(uid) && isAuthenticatedOwner(uid) && !isSuperAdmin()
         && isValidWorkerLocation(incoming())
         && incoming().uid == uid
+        && incoming().get('candidateId', '') == callerCandidateId()
+        && incoming().get('ownerAdminId', '') == callerCandidateId()
         && incoming().updatedAt == request.time
-        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'worker'
-        && get(/databases/$(database)/documents/users/$(uid)).data.locationConsent == true;
-      allow update: if isValidId(uid) && isOwner(uid) && !isAdmin()
+        && callerDoc().role == 'worker'
+        && callerDoc().status == 'approved'
+        && callerDoc().locationConsent == true
+        && (incoming().sharing == false || incoming().get('onDuty', false) == true);
+      allow update: if isValidId(uid) && isAuthenticatedOwner(uid) && !isSuperAdmin()
         && isValidWorkerLocation(incoming())
         && incoming().uid == uid
+        && incoming().get('candidateId', '') == callerCandidateId()
+        && incoming().get('ownerAdminId', '') == callerCandidateId()
         && incoming().updatedAt == request.time
-        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'worker';
-      allow delete: if isValidId(uid) && isAdmin();
+        && callerDoc().role == 'worker'
+        && callerDoc().status == 'approved'
+        && (incoming().sharing == false || (callerDoc().locationConsent == true && incoming().get('onDuty', false) == true));
+      allow delete: if isValidId(uid) && isSuperAdmin();
     }
 
+    // CAMPAIGN SETTINGS
     match /campaigns/{uid} {
-      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isValidId(uid) && (isAuthenticatedOwner(uid) || isSuperAdmin());
+      allow list: if isSuperAdmin();
       allow create: if isValidId(uid) && isValidCampaign(incoming())
         && incoming().ownerUid == uid
         && incoming().updatedAt == request.time
-        && (isOwner(uid) || isAdmin());
+        && (isSuperAdmin() || (isApprovedAdmin() && request.auth.uid == uid));
       allow update: if isValidId(uid) && isValidCampaign(incoming())
         && incoming().ownerUid == existing().ownerUid
         && incoming().updatedAt == request.time
-        && (isOwner(uid) || isAdmin());
-      allow delete: if isValidId(uid) && isAdmin();
+        && (isSuperAdmin() || (isApprovedAdmin() && request.auth.uid == uid));
+      allow delete: if isValidId(uid) && isSuperAdmin();
     }
 
+    // DELIVERED CANDIDATE VIDEOS (Super Admin creates/replaces/deletes; Candidate Admin toggles visibleToWorkers ONLY; Workers read ON videos ONLY)
+    match /candidateVideos/{videoId} {
+      allow get: if isValidId(videoId) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && existing().candidateId == request.auth.uid)
+        || (isApprovedWorker() && existing().candidateId == callerCandidateId() && existing().visibleToWorkers == true)
+      );
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid)
+        || (isApprovedWorker() && resource.data.candidateId == callerCandidateId() && resource.data.visibleToWorkers == true);
+      allow create: if isValidId(videoId) && isSuperAdmin() && isValidCandidateVideo(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(videoId) && isValidCandidateVideo(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().createdAt == existing().createdAt
+        && incoming().candidateId == existing().candidateId
+        && incoming().ownerAdminId == existing().ownerAdminId
+        && (
+          isSuperAdmin()
+          || (
+            isApprovedAdmin()
+            && existing().candidateId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['visibleToWorkers', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(videoId) && isSuperAdmin();
+    }
+
+    // POSTER ORDERS (Candidate Admin creates pending orders; Super Admin updates/delivers/deletes)
+    match /posterOrders/{orderId} {
+      allow get: if isValidId(orderId) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && existing().candidateId == request.auth.uid)
+      );
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid);
+      allow create: if isValidId(orderId) && isApprovedAdmin() && isValidPosterOrder(incoming())
+        && incoming().candidateId == request.auth.uid
+        && incoming().ownerAdminId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().get('finalDesignUrl', '') == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(orderId) && isSuperAdmin() && isValidPosterOrder(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(orderId) && isSuperAdmin();
+    }
+
+    // WORKER DAILY TASKS (Candidate Admin assigns; own workers read & mark completed)
+    match /workerTasks/{taskId} {
+      allow get: if isValidId(taskId) && canAccessTenant(existing());
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid)
+        || (isApprovedWorker() && resource.data.candidateId == callerCandidateId());
+      allow create: if isValidId(taskId) && isValidWorkerTask(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (
+            isApprovedAdmin()
+            && incoming().candidateId == request.auth.uid
+            && incoming().ownerAdminId == request.auth.uid
+            && incoming().status == 'pending'
+          )
+        );
+      allow update: if isValidId(taskId) && isValidWorkerTask(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().createdAt == existing().createdAt
+        && incoming().candidateId == existing().candidateId
+        && incoming().ownerAdminId == existing().ownerAdminId
+        && (
+          isSuperAdmin()
+          || (isApprovedAdmin() && existing().candidateId == request.auth.uid)
+          || (
+            isApprovedWorker()
+            && existing().candidateId == callerCandidateId()
+            && incoming().status == 'completed'
+            && incoming().get('completedByUid', '') == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedByUid', 'completedAt', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(taskId) && isSuperAdmin();
+    }
+
+    // ELECTION-DAY CENTER TURNOUT & LIVE RESULTS (Candidate Admin + own Workers)
+    match /centerReports/{reportId} {
+      allow get: if isValidId(reportId) && canAccessTenant(existing());
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid)
+        || (isApprovedWorker() && resource.data.candidateId == callerCandidateId());
+      allow create: if isValidId(reportId) && isValidCenterReport(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (isApprovedAdmin() && incoming().candidateId == request.auth.uid && incoming().ownerAdminId == request.auth.uid)
+          || (isApprovedWorker() && incoming().candidateId == callerCandidateId() && incoming().ownerAdminId == callerCandidateId())
+        );
+      allow update: if isValidId(reportId) && isValidCenterReport(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().candidateId == existing().candidateId
+        && incoming().ownerAdminId == existing().ownerAdminId
+        && canAccessTenant(existing());
+      allow delete: if isValidId(reportId) && isSuperAdmin();
+    }
+
+    // NOTICE BOARD (Global notices for approved Candidate Admins; Candidate notices strictly for own workers)
+    match /notices/{noticeId} {
+      allow get: if isValidId(noticeId) && (
+        isSuperAdmin()
+        || (existing().scope == 'global' && isApprovedAdmin())
+        || (existing().scope == 'candidate' && (
+          (isApprovedAdmin() && existing().candidateId == request.auth.uid)
+          || (isApprovedWorker() && existing().candidateId == callerCandidateId())
+        ))
+      );
+      allow list: if isSuperAdmin()
+        || (resource.data.scope == 'global' && isApprovedAdmin())
+        || (resource.data.scope == 'candidate' && isApprovedAdmin() && resource.data.candidateId == request.auth.uid)
+        || (resource.data.scope == 'candidate' && isApprovedWorker() && resource.data.candidateId == callerCandidateId());
+      allow create: if isValidId(noticeId) && isValidNotice(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isSuperAdmin() && incoming().scope == 'global')
+          || (
+            isApprovedAdmin()
+            && incoming().scope == 'candidate'
+            && incoming().candidateId == request.auth.uid
+            && incoming().ownerAdminId == request.auth.uid
+            && incoming().authorUid == request.auth.uid
+          )
+        );
+      allow update: if isValidId(noticeId) && isSuperAdmin() && isValidNotice(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(noticeId) && isSuperAdmin();
+    }
+
+    // PAYMENTS (Super Admin manages all; Candidate Admin reads own ONLY; Workers blocked)
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && existing().candidateId == request.auth.uid)
+      );
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid);
+      allow create: if isValidId(paymentId) && isSuperAdmin() && isValidPayment(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(paymentId) && isSuperAdmin() && isValidPayment(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(paymentId) && isSuperAdmin();
+    }
+
+    // ACTIVITY LOGS
     match /activityLogs/{logId} {
-      allow get: if isValidId(logId) && isAdmin();
-      allow list: if isAdmin();
-      allow create: if isValidId(logId) && isVerified() && isValidActivityLog(incoming())
+      allow get: if isValidId(logId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(logId) && isSignedIn() && isValidActivityLog(incoming())
         && incoming().actorUid == request.auth.uid
         && incoming().createdAt == request.time;
-      allow update: if isValidId(logId) && isAdmin();
-      allow delete: if isValidId(logId) && isAdmin();
+      allow update: if isValidId(logId) && isSuperAdmin();
+      allow delete: if isValidId(logId) && isSuperAdmin();
     }
 
     match /test/{docId} {
