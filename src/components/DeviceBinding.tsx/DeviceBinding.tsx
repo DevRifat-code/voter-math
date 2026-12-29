@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { addDoc, collection, doc, getDocs, onSnapshot, query, setDoc, updateDoc, where } from 'firebase/firestore';
-import { db } from '../lib/firebase';
-import { isMasterAdminEmail } from '../utils/electionMath';
-import type { UserProfile } from '../types/app';
+import { db } from '../../lib/firebase';
+import { isMasterAdminEmail } from '../../utils/electionMath';
+import type { UserProfile } from '../../types/app';
 
 type DeviceDoc = Record<string, any> & { id: string };
 
