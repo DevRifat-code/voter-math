@@ -1,0 +1,126 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-cream: #FFF8EC;
+  --surface-card: #FFFFFF;
+  --surface-mint: #E6F4EA;
+  --brand-green: #006A4E;
+  --brand-green-dark: #00523C;
+  --brand-red: #D32F2F;
+  --brand-amber: #F2A900;
+  --text-main: #1A1A1A;
+  --text-muted: #555555;
+  --border-soft: #DCE6DE;
+}
+
+.dark {
+  --bg-cream: #0B1F17;
+  --surface-card: #122B21;
+  --surface-mint: #16372A;
+  --brand-green: #19C37D;
+  --brand-green-dark: #12A368;
+  --brand-red: #EF5350;
+  --brand-amber: #F5B82E;
+  --text-main: #F1F5F2;
+  --text-muted: #B6C7BE;
+  --border-soft: #214738;
+}
+
+@layer base {
+  html {
+    font-family: 'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+    background-color: var(--bg-cream);
+    color: var(--text-main);
+  }
+
+  body {
+    font-size: 16px;
+    line-height: 1.65;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: 'Noto Sans Bengali', 'Hind Siliguri', system-ui, sans-serif;
+    text-wrap: balance;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes softKenBurns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.06) translate3d(-1%, -1.5%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes gentlePulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.88;
+    transform: scale(1.03);
+  }
+}
+
+.animate-ken-burns {
+  animation: softKenBurns 14s ease-in-out infinite;
+}
+
+.animate-countdown-pulse {
+  animation: gentlePulse 3s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ken-burns,
+  .animate-countdown-pulse {
+    animation: none;
+  }
+}
+
+/* Custom print rules for voter slips, ID cards, designs, and ledgers */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+  }
+  .print-area {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+  }
+  .print-slip {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
+/* Leaflet map z-index containment so modals always stay above map */
+.leaflet-container {
+  z-index: 10;
+  font-family: 'Hind Siliguri', 'Noto Sans Bengali', sans-serif !important;
+}
+
+/* Subtle custom scrollbar for horizontal chip rows */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

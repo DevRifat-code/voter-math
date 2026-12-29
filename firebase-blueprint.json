@@ -1,0 +1,287 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Registered user account with admin-controlled approval and per-feature permissions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "post": { "type": "string", "maxLength": 60 },
+        "union": { "type": "string", "maxLength": 120 },
+        "ward": { "type": "string", "maxLength": 30 },
+        "upazila": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "symbol": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["user", "worker", "admin"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "suspended"] },
+        "workerRoleLabel": { "type": "string", "maxLength": 100 },
+        "workerArea": { "type": "string", "maxLength": 120 },
+        "locationConsent": { "type": "boolean" },
+        "permissions": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "phone", "role", "status", "locationConsent", "permissions"]
+    },
+    "Order": {
+      "title": "Video Order",
+      "description": "Public or authenticated promotional video order saved directly to Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "candidateName": { "type": "string", "maxLength": 120 },
+        "post": { "type": "string", "maxLength": 60 },
+        "union": { "type": "string", "maxLength": 120 },
+        "ward": { "type": "string", "maxLength": 30 },
+        "upazila": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "hasSymbol": { "type": "string", "maxLength": 30 },
+        "symbolName": { "type": "string", "maxLength": 80 },
+        "sampleCode": { "type": "string", "maxLength": 20 },
+        "videoType": { "type": "string", "maxLength": 80 },
+        "quantity": { "type": "string", "maxLength": 20 },
+        "voiceType": { "type": "string", "maxLength": 60 },
+        "narrationStyle": { "type": "string", "maxLength": 60 },
+        "duration": { "type": "string", "maxLength": 30 },
+        "messageFamily": { "type": "string", "maxLength": 500 },
+        "messageEducation": { "type": "string", "maxLength": 500 },
+        "messagePastWork": { "type": "string", "maxLength": 500 },
+        "messageProblems": { "type": "string", "maxLength": 600 },
+        "messagePromises": { "type": "string", "maxLength": 800 },
+        "slogan": { "type": "string", "maxLength": 200 },
+        "photoChecklist": { "type": "array" },
+        "contactPhone": { "type": "string", "maxLength": 24 },
+        "orderedBy": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["new", "in_progress", "delivered", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["candidateName", "post", "union", "contactPhone", "quantity", "status"]
+    },
+    "SampleVideo": {
+      "title": "Sample Video",
+      "description": "Showcase sample slot editable by master admin.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 20 },
+        "category": { "type": "string", "enum": ["member", "chairman", "woman"] },
+        "type": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 140 },
+        "candidateDemo": { "type": "string", "maxLength": 100 },
+        "symbolDemo": { "type": "string", "maxLength": 60 },
+        "duration": { "type": "string", "maxLength": 20 },
+        "script": { "type": "string", "maxLength": 1200 },
+        "thumbnailUrl": { "type": "string", "maxLength": 500 },
+        "videoUrl": { "type": "string", "maxLength": 500 },
+        "audioUrl": { "type": "string", "maxLength": 500 },
+        "accent": { "type": "string", "maxLength": 30 },
+        "orderIndex": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "category", "title", "duration", "script"]
+    },
+    "Voter": {
+      "title": "Voter Record",
+      "description": "Candidate-owned voter record for slips, tally, and para grouping.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "guardian": { "type": "string", "maxLength": 120 },
+        "voterNo": { "type": "string", "maxLength": 60 },
+        "para": { "type": "string", "maxLength": 100 },
+        "house": { "type": "string", "maxLength": 100 },
+        "center": { "type": "string", "maxLength": 140 },
+        "ward": { "type": "string", "maxLength": 30 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "stance": { "type": "string", "enum": ["mine", "thinking", "hard", "away"] },
+        "voted": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "para", "stance", "voted"]
+    },
+    "WorkerCard": {
+      "title": "Worker ID Card",
+      "description": "Campaign worker ID card entry owned by candidate.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "cardId": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "maxLength": 80 },
+        "para": { "type": "string", "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "bloodGroup": { "type": "string", "maxLength": 10 },
+        "photoUrl": { "type": "string", "maxLength": 180000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "cardId", "name", "role", "para"]
+    },
+    "PromiseEntry": {
+      "title": "Promise Entry",
+      "description": "Area-wise campaign promise.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 240 },
+        "para": { "type": "string", "maxLength": 100 },
+        "location": { "type": "string", "maxLength": 140 },
+        "audience": { "type": "string", "maxLength": 120 },
+        "date": { "type": "string", "maxLength": 30 },
+        "category": { "type": "string", "enum": ["road", "drain", "water", "education", "health", "drug", "other"] },
+        "status": { "type": "string", "enum": ["given", "ongoing", "pending", "done"] },
+        "note": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "title", "para", "category", "status"]
+    },
+    "MapPin": {
+      "title": "Map Pin",
+      "description": "Campaign map marker on Leaflet OpenStreetMap.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["para", "house", "promise", "meeting", "center", "worker"] },
+        "status": { "type": "string", "maxLength": 30 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "para": { "type": "string", "maxLength": 100 },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "title", "type", "lat", "lng"]
+    },
+    "MovementLog": {
+      "title": "Movement Log",
+      "description": "Daily field visit record.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 30 },
+        "place": { "type": "string", "maxLength": 120 },
+        "para": { "type": "string", "maxLength": 100 },
+        "metWith": { "type": "string", "maxLength": 160 },
+        "result": { "type": "string", "maxLength": 300 },
+        "nextStep": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "date", "place", "para"]
+    },
+    "LedgerEntry": {
+      "title": "Ledger Entry",
+      "description": "Six-ledger record for agent, worker, booth, meeting, expense, promise.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["agent", "worker", "booth", "meeting", "expense", "promise"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "subtitle": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "para": { "type": "string", "maxLength": 100 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "type", "title"]
+    },
+    "ScheduledPost": {
+      "title": "Scheduled Post",
+      "description": "Facebook/WhatsApp scheduled post requiring admin approval.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "platform": { "type": "string", "enum": ["facebook", "whatsapp", "both"] },
+        "templateType": { "type": "string", "maxLength": 60 },
+        "content": { "type": "string", "maxLength": 2000 },
+        "scheduledFor": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["draft", "pending", "approved", "due", "posted", "cancelled"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "platform", "content", "scheduledFor", "status"]
+    },
+    "WorkerLocation": {
+      "title": "Worker Live Location",
+      "description": "Opt-in live worker GPS location visible exclusively to master admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "roleLabel": { "type": "string", "maxLength": 100 },
+        "area": { "type": "string", "maxLength": 120 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "accuracy": { "type": "number" },
+        "placeLabel": { "type": "string", "maxLength": 160 },
+        "sharing": { "type": "boolean" },
+        "trail": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "lat", "lng", "sharing"]
+    },
+    "CampaignSettings": {
+      "title": "Campaign Settings",
+      "description": "Candidate printing press, union center coordinates, and branding defaults.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "candidateName": { "type": "string", "maxLength": 120 },
+        "post": { "type": "string", "maxLength": 60 },
+        "union": { "type": "string", "maxLength": 120 },
+        "ward": { "type": "string", "maxLength": 30 },
+        "symbol": { "type": "string", "maxLength": 80 },
+        "slogan": { "type": "string", "maxLength": 160 },
+        "pressName": { "type": "string", "maxLength": 160 },
+        "pressAddress": { "type": "string", "maxLength": 220 },
+        "pressPhone": { "type": "string", "maxLength": 40 },
+        "centerLat": { "type": "number" },
+        "centerLng": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid"]
+    },
+    "ActivityLog": {
+      "title": "Activity Log",
+      "description": "Audit trail displayed in the Master Admin dashboard.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "action", "category"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": { "$ref": "User" }, "description": "User profiles, approval status, and admin-controlled permissions" },
+    "/orders/{orderId}": { "schema": { "$ref": "Order" }, "description": "Promotional video orders (public create, admin manage)" },
+    "/sampleVideos/{sampleId}": { "schema": { "$ref": "SampleVideo" }, "description": "Sample video slots (public read, admin edit)" },
+    "/voters/{voterId}": { "schema": { "$ref": "Voter" }, "description": "Candidate voter records (no public delete)" },
+    "/workers/{workerId}": { "schema": { "$ref": "WorkerCard" }, "description": "Worker ID card entries (no public delete)" },
+    "/promises/{promiseId}": { "schema": { "$ref": "PromiseEntry" }, "description": "Area-wise promises (no public delete)" },
+    "/mapPins/{pinId}": { "schema": { "$ref": "MapPin" }, "description": "Leaflet map pins (no public delete)" },
+    "/movements/{moveId}": { "schema": { "$ref": "MovementLog" }, "description": "Field movement logs (no public delete)" },
+    "/ledgers/{entryId}": { "schema": { "$ref": "LedgerEntry" }, "description": "Six-ledger entries (no public delete)" },
+    "/scheduledPosts/{postId}": { "schema": { "$ref": "ScheduledPost" }, "description": "Scheduled social posts requiring admin approval" },
+    "/workerLocations/{uid}": { "schema": { "$ref": "WorkerLocation" }, "description": "Admin-only live worker GPS positions (admin never tracked)" },
+    "/campaigns/{uid}": { "schema": { "$ref": "CampaignSettings" }, "description": "Per-candidate map center and print defaults" },
+    "/activityLogs/{logId}": { "schema": { "$ref": "ActivityLog" }, "description": "Recent activity feed for master admin" }
+  }
+}

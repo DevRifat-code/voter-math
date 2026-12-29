@@ -1,0 +1,6 @@
+{
+  "name": "ভোটের মাঠ (Voter Math)",
+  "description": "বাংলাদেশের ইউনিয়ন পরিষদ নির্বাচনের প্রার্থীদের জন্য প্রচার ভিডিও, ভোটার স্লিপ, ভোটার হিসাব, ডিজাইন, ডিজিটাল ম্যাপ ও ক্যাম্পেইন ম্যানেজমেন্ট প্ল্যাটফর্ম।",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
