@@ -257,6 +257,156 @@ export function computeApprovalPatch(params: {
   };
 }
 
+/**
+ * Safely converts Firestore Timestamp, { seconds, nanoseconds }, ISO string, Date, or epoch number
+ * into epoch milliseconds (0 if missing/invalid). Avoids orderBy type-mismatch issues on mixed data.
+ */
+export function toSortableTimestampMs(value: unknown): number {
+  if (!value) return 0;
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : 0;
+  }
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof value === 'object') {
+    const obj = value as { toMillis?: () => number; toDate?: () => Date; seconds?: number; _seconds?: number };
+    if (typeof obj.toMillis === 'function') {
+      const ms = obj.toMillis();
+      return Number.isFinite(ms) ? ms : 0;
+    }
+    if (typeof obj.toDate === 'function') {
+      const ms = obj.toDate().getTime();
+      return Number.isFinite(ms) ? ms : 0;
+    }
+    const sec = typeof obj.seconds === 'number' ? obj.seconds : typeof obj._seconds === 'number' ? obj._seconds : undefined;
+    if (sec !== undefined && Number.isFinite(sec)) {
+      return sec * 1000;
+    }
+    return 0;
+  }
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
+export function formatRequestDateBn(value: unknown): string {
+  const ms = toSortableTimestampMs(value);
+  if (!ms) return 'তারিখ অজানা';
+  try {
+    const date = new Date(ms);
+    return date.toLocaleString('bn-BD', {
+      timeZone: 'Asia/Dhaka',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return new Date(ms).toLocaleDateString('en-GB');
+  }
+}
+
+/**
+ * Merges live registrationRequests with any pending non-super-admin accounts from users collection.
+ * Dedupes by uid, backfills missing location/contact fields from users, and sorts newest-first.
+ */
+export function mergePendingRegistrations<
+  TReq extends {
+    id: string;
+    uid: string;
+    name?: string;
+    email?: string;
+    phone?: string;
+    post?: string;
+    union?: string;
+    ward?: string;
+    upazila?: string;
+    district?: string;
+    requestedRole?: string;
+    status: string;
+    createdAt?: unknown;
+    updatedAt?: unknown;
+    source?: 'request' | 'user_fallback';
+  },
+  TUser extends {
+    uid: string;
+    name?: string;
+    email?: string;
+    phone?: string;
+    post?: string;
+    union?: string;
+    ward?: string;
+    upazila?: string;
+    district?: string;
+    role: string;
+    status: string;
+    createdAt?: unknown;
+    updatedAt?: unknown;
+  },
+>(requests: TReq[], users: TUser[]): { allRequests: TReq[]; pendingRequests: TReq[] } {
+  const userByUid = new Map<string, TUser>();
+  for (const u of users) {
+    if (u?.uid) userByUid.set(u.uid, u);
+  }
+
+  const seenUids = new Set<string>();
+  const merged: TReq[] = [];
+
+  for (const req of requests) {
+    if (!req?.id) continue;
+    const u = req.uid ? userByUid.get(req.uid) : undefined;
+    if (req.uid) seenUids.add(req.uid);
+    merged.push({
+      ...req,
+      name: req.name || u?.name || 'অজানা প্রার্থী',
+      email: req.email || u?.email || '',
+      phone: req.phone || u?.phone || '',
+      post: req.post || u?.post || '',
+      union: req.union || u?.union || '',
+      ward: req.ward || u?.ward || '',
+      upazila: req.upazila || u?.upazila || '',
+      district: req.district || u?.district || '',
+      createdAt: req.createdAt ?? u?.createdAt,
+      updatedAt: req.updatedAt ?? u?.updatedAt,
+      source: 'request',
+    });
+  }
+
+  for (const u of users) {
+    if (!u?.uid || seenUids.has(u.uid)) continue;
+    if (isMasterAdminEmail(u.email) || u.role === 'super_admin' || u.role === 'worker') continue;
+    if (u.status !== 'pending') continue;
+    merged.push({
+      id: `req-${u.uid}`,
+      uid: u.uid,
+      name: u.name || 'অজানা প্রার্থী',
+      email: u.email || '',
+      phone: u.phone || '',
+      post: u.post || '',
+      union: u.union || '',
+      ward: u.ward || '',
+      upazila: u.upazila || '',
+      district: u.district || '',
+      requestedRole: 'admin',
+      status: 'pending',
+      createdAt: u.createdAt,
+      updatedAt: u.updatedAt,
+      source: 'user_fallback',
+    } as TReq);
+  }
+
+  merged.sort((a, b) => toSortableTimestampMs(b.createdAt) - toSortableTimestampMs(a.createdAt));
+  return {
+    allRequests: merged,
+    pendingRequests: merged.filter((r) => r.status === 'pending'),
+  };
+}
+
 export function computeRejectionPatch(approverUid: string, reviewNote?: string): {
   userPatch: {
     role: 'user';
@@ -290,6 +440,21 @@ export function buildWorkerLoginEmail(phoneOrEmail: string): string {
   if (raw.includes('@')) return raw;
   const digits = raw.replace(/\D/g, '');
   return `w${digits}@worker.votermath.app`;
+}
+
+export function isSyntheticWorkerEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return /^w[0-9]+@worker\.votermath\.app$/i.test(email.trim());
+}
+
+export function getCooldownRemainingSeconds(
+  lastTimestampMs: number,
+  cooldownMs: number,
+  nowMs: number = Date.now(),
+): number {
+  if (!Number.isFinite(lastTimestampMs) || lastTimestampMs <= 0 || cooldownMs <= 0) return 0;
+  const remainingMs = lastTimestampMs + cooldownMs - nowMs;
+  return remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0;
 }
 
 export function hasFeaturePermission(

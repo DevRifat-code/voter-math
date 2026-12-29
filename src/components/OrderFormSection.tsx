@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, MessageCircle, Send } from 'lucide-react';
 import { BRAND_INFO } from '../types/app';
-import { buildWhatsAppOrderUrl, validateOrderInput } from '../utils/electionMath';
+import { buildWhatsAppOrderUrl, getCooldownRemainingSeconds, toBengaliDigits, validateOrderInput } from '../utils/electionMath';
 import { submitVideoOrder } from '../lib/db';
+
+const ORDER_SUBMIT_COOLDOWN_MS = 15_000;
 
 interface Props {
   selectedSampleCode: string;
@@ -61,8 +63,18 @@ export function OrderFormSection({ selectedSampleCode, selectedQuantity, current
   const [orderedBy, setOrderedBy] = useState('নিজে');
 
   const [submitting, setSubmitting] = useState(false);
+  const [lastSubmitAt, setLastSubmitAt] = useState(0);
+  const [cooldownSec, setCooldownSec] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [submittedOrder, setSubmittedOrder] = useState<{ id: string; waUrl: string } | null>(null);
+
+  useEffect(() => {
+    if (!lastSubmitAt) return;
+    const tick = () => setCooldownSec(getCooldownRemainingSeconds(lastSubmitAt, ORDER_SUBMIT_COOLDOWN_MS));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [lastSubmitAt]);
 
   useEffect(() => {
     if (selectedSampleCode) setSampleCode(selectedSampleCode);
@@ -80,7 +92,14 @@ export function OrderFormSection({ selectedSampleCode, selectedQuantity, current
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
+
+    const remaining = getCooldownRemainingSeconds(lastSubmitAt, ORDER_SUBMIT_COOLDOWN_MS);
+    if (remaining > 0) {
+      setError(`অনুগ্রহ করে ${toBengaliDigits(remaining)} সেকেন্ড অপেক্ষা করে আবার অর্ডার জমা দিন।`);
+      return;
+    }
 
     const validationError = validateOrderInput({
       candidateName,
@@ -125,6 +144,7 @@ export function OrderFormSection({ selectedSampleCode, selectedQuantity, current
       };
 
       const orderId = await submitVideoOrder(orderPayload);
+      setLastSubmitAt(Date.now());
       const waUrl = buildWhatsAppOrderUrl(BRAND_INFO.whatsappNumber, orderPayload);
       setSubmittedOrder({ id: orderId, waUrl });
     } catch {
@@ -498,11 +518,15 @@ export function OrderFormSection({ selectedSampleCode, selectedQuantity, current
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || cooldownSec > 0}
               className="w-full rounded-full bg-[#006A4E] hover:bg-[#00523C] dark:bg-[#19C37D] dark:hover:bg-[#12A368] text-white dark:text-[#0B1F17] font-extrabold text-lg py-4 min-h-[56px] inline-flex items-center justify-center gap-2 transition active:scale-[0.99] disabled:opacity-60 cursor-pointer"
             >
               <Send className="w-5 h-5" />
-              {submitting ? 'জমা হচ্ছে...' : 'অর্ডার জমা দিন ও WhatsApp খুলুন'}
+              {submitting
+                ? 'জমা হচ্ছে...'
+                : cooldownSec > 0
+                  ? `অপেক্ষা করুন (${toBengaliDigits(cooldownSec)} সেকেন্ড)`
+                  : 'অর্ডার জমা দিন ও WhatsApp খুলুন'}
             </button>
           </form>
         )}

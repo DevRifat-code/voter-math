@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { RegistrationRequestRecord } from '../types/app';
 import {
   toBengaliDigits,
   getDhakaDaysRemaining,
@@ -23,12 +24,17 @@ import {
   computeApprovalPatch,
   computeRejectionPatch,
   buildWorkerLoginEmail,
+  isSyntheticWorkerEmail,
+  getCooldownRemainingSeconds,
   getRoleLabelBn,
   getStatusLabelBn,
   validateImportedVoterRows,
   computeCenterTotals,
   computeBudgetSummary,
   computePaymentSummary,
+  toSortableTimestampMs,
+  formatRequestDateBn,
+  mergePendingRegistrations,
 } from './electionMath';
 import {
   clearOfflineQueue,
@@ -392,4 +398,99 @@ test('backupHelpers exports CSV with BOM and validates tenant-safe JSON restore'
   assert.equal(validateBackupRestorePayload('{bad json', 'cand-a').ok, false);
 });
 
+test('toSortableTimestampMs and formatRequestDateBn handle ISO strings, Timestamps, and invalid inputs', () => {
+  const iso = '2026-12-29T10:00:00.000Z';
+  const ms = toSortableTimestampMs(iso);
+  assert.equal(ms, Date.parse(iso));
+  assert.equal(toSortableTimestampMs({ toMillis: () => ms }), ms);
+  assert.equal(toSortableTimestampMs({ seconds: Math.floor(ms / 1000) }), Math.floor(ms / 1000) * 1000);
+  assert.equal(toSortableTimestampMs(new Date(ms)), ms);
+  assert.equal(toSortableTimestampMs('not-a-date'), 0);
+  assert.equal(toSortableTimestampMs(undefined), 0);
+  assert.notEqual(formatRequestDateBn(iso), 'তারিখ অজানা');
+  assert.equal(formatRequestDateBn(undefined), 'তারিখ অজানা');
+});
 
+test('mergePendingRegistrations keeps ISO-string registrationRequests, dedupes by uid, and merges pending users fallback', () => {
+  const liveReq: RegistrationRequestRecord = {
+    id: 'req-voLJgOpVC2dXPn4kD4iYKwQAgAY2',
+    uid: 'voLJgOpVC2dXPn4kD4iYKwQAgAY2',
+    name: 'মোঃ আবু রায়হান',
+    email: 'mdaburahan@gmail.com',
+    phone: '',
+    post: 'মেম্বার',
+    requestedRole: 'admin',
+    status: 'pending',
+    createdAt: '2026-12-29T09:00:00.000Z',
+  };
+  const liveUsers = [
+    {
+      uid: 'voLJgOpVC2dXPn4kD4iYKwQAgAY2',
+      name: 'মোঃ আবু রায়হান',
+      email: 'mdaburahan@gmail.com',
+      phone: '01711-000000',
+      union: '০২ নং পলাশবাড়ী ইউনিয়ন',
+      ward: '৯',
+      role: 'admin',
+      status: 'pending',
+      createdAt: { seconds: Math.floor(Date.parse('2026-12-29T09:00:00.000Z') / 1000) },
+    },
+    {
+      uid: 'orphan-pending-uid',
+      name: 'মোঃ করিম',
+      email: 'karim@example.com',
+      phone: '01722-000000',
+      post: 'চেয়ারম্যান',
+      role: 'admin',
+      status: 'pending',
+      createdAt: '2026-12-29T11:00:00.000Z',
+    },
+    {
+      uid: 'worker-1',
+      name: 'মাঠ কর্মী',
+      email: 'w1@example.com',
+      role: 'worker',
+      status: 'pending',
+    },
+    {
+      uid: 'super-1',
+      name: 'সুপার অ্যাডমিন',
+      email: 'jolchobisetabganj@gmail.com',
+      role: 'super_admin',
+      status: 'pending',
+    },
+  ];
+
+  const { allRequests, pendingRequests } = mergePendingRegistrations([liveReq], liveUsers);
+  assert.equal(pendingRequests.length, 2);
+  assert.equal(allRequests.length, 2);
+  // Newest first (orphan-pending-uid is 11:00, liveReq is 09:00)
+  assert.equal(pendingRequests[0].uid, 'orphan-pending-uid');
+  assert.equal(pendingRequests[0].source, 'user_fallback');
+  // Existing live request is deduped and enriched with union/ward/phone from users doc
+  assert.equal(pendingRequests[1].id, 'req-voLJgOpVC2dXPn4kD4iYKwQAgAY2');
+  assert.equal(pendingRequests[1].source, 'request');
+  assert.equal(pendingRequests[1].phone, '01711-000000');
+  assert.equal(pendingRequests[1].union, '০২ নং পলাশবাড়ী ইউনিয়ন');
+  assert.equal(pendingRequests[1].ward, '৯');
+});
+
+test('isSyntheticWorkerEmail identifies only phone-generated worker emails', () => {
+  assert.equal(isSyntheticWorkerEmail('w01751430136@worker.votermath.app'), true);
+  assert.equal(isSyntheticWorkerEmail('  W01518428033@WORKER.VOTERMATH.APP  '), true);
+  assert.equal(isSyntheticWorkerEmail('mdaburahan@gmail.com'), false);
+  assert.equal(isSyntheticWorkerEmail('worker@worker.votermath.app'), false);
+  assert.equal(isSyntheticWorkerEmail('w123@evil.com'), false);
+  assert.equal(isSyntheticWorkerEmail(''), false);
+  assert.equal(isSyntheticWorkerEmail(null), false);
+});
+
+test('getCooldownRemainingSeconds computes exact ceiling seconds and zero when expired', () => {
+  assert.equal(getCooldownRemainingSeconds(0, 15000, 100000), 0);
+  assert.equal(getCooldownRemainingSeconds(100000, 0, 100500), 0);
+  assert.equal(getCooldownRemainingSeconds(100000, 15000, 100000), 15);
+  assert.equal(getCooldownRemainingSeconds(100000, 15000, 100100), 15);
+  assert.equal(getCooldownRemainingSeconds(100000, 15000, 114999), 1);
+  assert.equal(getCooldownRemainingSeconds(100000, 15000, 115000), 0);
+  assert.equal(getCooldownRemainingSeconds(100000, 15000, 125000), 0);
+});

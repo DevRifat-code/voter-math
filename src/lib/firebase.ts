@@ -1,4 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import {
   getAuth,
   GoogleAuthProvider,
@@ -7,12 +8,29 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
+  sendEmailVerification,
+  reload,
   updateProfile,
 } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+
+// Guarded Firebase App Check (reCAPTCHA v3) — active only when site key is configured
+const appCheckSiteKey = (import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY || '').trim();
+export const isAppCheckConfigured = Boolean(appCheckSiteKey);
+if (typeof window !== 'undefined' && appCheckSiteKey) {
+  try {
+    initializeAppCheck(app, {
+      provider: new ReCaptchaV3Provider(appCheckSiteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+  } catch (err) {
+    console.warn('App Check initialization skipped:', err instanceof Error ? err.message : String(err));
+  }
+}
+
 export const auth = getAuth(app);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const googleProvider = new GoogleAuthProvider();
@@ -29,7 +47,26 @@ export const signUpWithEmail = async (name: string, email: string, password: str
       // Non-fatal: profile-completion step collects the name as well
     }
   }
+  // Automatically send verification email for new email/password accounts
+  try {
+    await sendEmailVerification(credential.user);
+  } catch {
+    // Non-fatal: user can resend from the verification screen
+  }
   return credential;
+};
+export const resendVerificationEmail = async (): Promise<void> => {
+  if (!auth.currentUser) {
+    throw new Error('কোনো লগইন করা অ্যাকাউন্ট পাওয়া যায়নি।');
+  }
+  await sendEmailVerification(auth.currentUser);
+};
+export const refreshAuthVerification = async (): Promise<boolean> => {
+  const user = auth.currentUser;
+  if (!user) return false;
+  await reload(user);
+  await user.getIdToken(true);
+  return Boolean(auth.currentUser?.emailVerified);
 };
 export const resetPasswordByEmail = (email: string) =>
   sendPasswordResetEmail(auth, email.trim());

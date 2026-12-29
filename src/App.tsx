@@ -31,6 +31,8 @@ import {
   flushOfflineQueue,
   getUserProfile,
   pushWorkerLocation,
+  subscribeAllUsers,
+  subscribeRegistrationRequests,
   updateOwnUserProfile,
 } from './lib/db';
 import { formatSyncStatusBn, readOfflineQueue } from './utils/offlineQueue';
@@ -41,6 +43,7 @@ import {
   type AppUserProfile,
   type AppView,
   type FeatureKey,
+  type RegistrationRequestRecord,
   type SampleVideoItem,
 } from './types/app';
 import {
@@ -52,13 +55,16 @@ import {
   isApprovedWorker,
   isMasterAdminEmail,
   isSuperAdminUser,
+  isSyntheticWorkerEmail,
+  mergePendingRegistrations,
+  toBengaliDigits,
 } from './utils/electionMath';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PublicHome } from './components/PublicHome';
 import { SampleVideoModal } from './components/SampleVideoModal';
 import { AccountPanel } from './components/AccountPanel';
-import { PendingApprovalScreen, PermissionLockScreen } from './components/PermissionLock';
+import { EmailVerificationScreen, PendingApprovalScreen, PermissionLockScreen } from './components/PermissionLock';
 import { AdminPanel } from './components/AdminPanel';
 import { CandidateAdminPanel } from './components/CandidateAdminPanel';
 import { FieldWorkerDashboard } from './components/FieldWorkerDashboard';
@@ -105,6 +111,7 @@ export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [profile, setProfile] = useState<AppUserProfile | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [emailVerifiedFlag, setEmailVerifiedFlag] = useState(false);
 
   const [samples, setSamples] = useState<SampleVideoItem[]>(INITIAL_SAMPLE_VIDEOS);
   const [activeSample, setActiveSample] = useState<SampleVideoItem | null>(null);
@@ -118,6 +125,7 @@ export default function App() {
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(() => readOfflineQueue().length);
   const [syncingQueue, setSyncingQueue] = useState(false);
   const [justSyncedMsg, setJustSyncedMsg] = useState<string | null>(null);
+  const [superAdminPendingCount, setSuperAdminPendingCount] = useState(0);
 
   const runSync = async () => {
     if (!navigator.onLine || syncingQueue) return;
@@ -176,6 +184,7 @@ export default function App() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (u) => {
       setFirebaseUser(u);
+      setEmailVerifiedFlag(Boolean(u?.emailVerified));
       if (!u) {
         setProfile(null);
         setAuthReady(true);
@@ -265,6 +274,57 @@ export default function App() {
   const isCandidateAdmin = isApprovedAdmin(profile) && !isSuperAdmin;
   const isWorker = isApprovedWorker(profile);
   const tenantCandidateId = getTenantCandidateId(profile) || firebaseUser?.uid || '';
+  const needsEmailVerification = Boolean(
+    firebaseUser && !emailVerifiedFlag && !isSyntheticWorkerEmail(firebaseUser.email),
+  );
+  const handleEmailVerified = async () => {
+    setEmailVerifiedFlag(true);
+    if (auth.currentUser) {
+      setFirebaseUser(auth.currentUser);
+      try {
+        let p = await getUserProfile(auth.currentUser.uid);
+        if (p && isMasterAdminEmail(auth.currentUser.email || p.email)) {
+          p = {
+            ...p,
+            role: 'super_admin',
+            status: 'approved',
+            permissions: { ...ALL_PERMISSIONS },
+            candidateId: p.uid,
+            ownerAdminId: p.uid,
+          };
+        }
+        if (p) setProfile(p);
+      } catch {
+        // Keep current profile state
+      }
+    }
+  };
+
+  // Keep live pending candidate registration badge synced in header ONLY for Super Admin
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !isSuperAdmin) {
+      setSuperAdminPendingCount(0);
+      return;
+    }
+    let latestReqs: RegistrationRequestRecord[] = [];
+    let latestUsers: AppUserProfile[] = [];
+    const recompute = () => {
+      const { pendingRequests } = mergePendingRegistrations(latestReqs, latestUsers);
+      setSuperAdminPendingCount(pendingRequests.length);
+    };
+    const unsubReqs = subscribeRegistrationRequests((rows) => {
+      latestReqs = rows;
+      recompute();
+    });
+    const unsubUsers = subscribeAllUsers((rows) => {
+      latestUsers = rows;
+      recompute();
+    });
+    return () => {
+      unsubReqs();
+      unsubUsers();
+    };
+  }, [authReady, firebaseUser?.uid, isSuperAdmin]);
 
   const renderProtectedTool = (feature: FeatureKey | null, node: React.ReactNode) => {
     // Guide and Song Studio demo are openly accessible without login for immediate utility
@@ -283,6 +343,8 @@ export default function App() {
         <AccountPanel
           isAuthenticated
           authEmail={firebaseUser.email}
+          emailVerified={emailVerifiedFlag}
+          onEmailVerified={handleEmailVerified}
           profile={null}
           onGoogleLogin={async () => { await signInWithGoogle(); }}
           onCompleteProfile={async (d) => {
@@ -296,6 +358,15 @@ export default function App() {
           onUpdateProfile={async () => {}}
           onLogout={async () => { await logOut(); }}
           onNavigate={navigate}
+        />
+      );
+    }
+    if (needsEmailVerification) {
+      return (
+        <EmailVerificationScreen
+          email={firebaseUser.email}
+          onVerified={handleEmailVerified}
+          onLogout={async () => { await logOut(); navigate('home'); }}
         />
       );
     }
@@ -416,6 +487,14 @@ export default function App() {
                             ? 'অ্যাকাউন্ট'
                             : 'লগইন'}
                 </span>
+                {isSuperAdmin && superAdminPendingCount > 0 && (
+                  <span
+                    className="ml-0.5 inline-flex items-center justify-center rounded-full bg-[#D32F2F] text-white px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums leading-none"
+                    aria-label={`${toBengaliDigits(superAdminPendingCount)}টি অপেক্ষমাণ নিবন্ধন`}
+                  >
+                    {toBengaliDigits(superAdminPendingCount)}
+                  </span>
+                )}
               </button>
             </div>
           </div>
@@ -540,6 +619,8 @@ export default function App() {
                 <AccountPanel
                   isAuthenticated={Boolean(firebaseUser)}
                   authEmail={firebaseUser?.email}
+                  emailVerified={emailVerifiedFlag}
+                  onEmailVerified={handleEmailVerified}
                   profile={profile}
                   onGoogleLogin={async () => {
                     await signInWithGoogle();
@@ -578,7 +659,13 @@ export default function App() {
                 ))}
 
               {view === 'admin_panel' &&
-                (isCandidateAdmin && profile ? (
+                (needsEmailVerification && profile ? (
+                  <EmailVerificationScreen
+                    email={firebaseUser?.email}
+                    onVerified={handleEmailVerified}
+                    onLogout={async () => { await logOut(); navigate('home'); }}
+                  />
+                ) : isCandidateAdmin && profile ? (
                   <CandidateAdminPanel profile={profile} onNavigate={navigate} />
                 ) : profile && !isSuperAdmin && profile.status !== 'approved' ? (
                   <PendingApprovalScreen
@@ -596,7 +683,13 @@ export default function App() {
                 ))}
 
               {view === 'worker_dashboard' &&
-                (isWorker && profile ? (
+                (needsEmailVerification && profile ? (
+                  <EmailVerificationScreen
+                    email={firebaseUser?.email}
+                    onVerified={handleEmailVerified}
+                    onLogout={async () => { await logOut(); navigate('home'); }}
+                  />
+                ) : isWorker && profile ? (
                   <FieldWorkerDashboard
                     profile={profile}
                     onToggleDutyLocation={async (nextOnDuty, nextConsent) => {

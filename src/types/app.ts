@@ -62,6 +62,8 @@ export interface RegistrationRequestRecord {
   post?: string;
   union?: string;
   ward?: string;
+  upazila?: string;
+  district?: string;
   requestedRole: RequestedRole;
   status: RegistrationRequestStatus;
   reviewedBy?: string;
@@ -69,6 +71,8 @@ export interface RegistrationRequestRecord {
   reviewNote?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+  /** Client-only marker when synthesized from users collection because no registrationRequests doc was present */
+  source?: 'request' | 'user_fallback';
 }
 
 export type OrderStatus = 'new' | 'in_progress' | 'delivered' | 'cancelled';
@@ -421,8 +425,10 @@ export interface ActivityLogRecord {
   id: string;
   actorUid: string;
   actorName?: string;
+  actorEmail?: string;
   action: string;
   category: string;
+  target?: string;
   createdAt?: unknown;
 }
 

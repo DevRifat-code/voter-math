@@ -10,9 +10,10 @@ import {
   where,
   limit,
   serverTimestamp,
-  orderBy,
+  onSnapshot,
+  type Unsubscribe,
 } from 'firebase/firestore';
-import { db, createWorkerAuthAccount, handleFirestoreError, OperationType } from './firebase';
+import { auth, db, createWorkerAuthAccount, handleFirestoreError, OperationType } from './firebase';
 import {
   BRAND_INFO,
   type ActivityLogRecord,
@@ -50,6 +51,7 @@ import {
   computeApprovalPatch,
   computeRejectionPatch,
   isMasterAdminEmail,
+  toSortableTimestampMs,
 } from '../utils/electionMath';
 import {
   isLikelyNetworkError,
@@ -65,14 +67,23 @@ function newDocId(prefix: string): string {
 export const NO_DELETE_MESSAGE =
   'ডিলিট করার অনুমতি নেই — প্রয়োজনে অ্যাডমিনের সাথে যোগাযোগ করুন: 01751-430136';
 
-export async function logActivity(actorUid: string, actorName: string, action: string, category: string) {
+export async function logActivity(
+  actorUid: string,
+  actorName: string,
+  action: string,
+  category: string,
+  target?: string,
+) {
   const id = newDocId('log');
+  const actorEmail = (auth.currentUser?.email || '').trim().toLowerCase().slice(0, 200);
   try {
     await setDoc(doc(db, 'activityLogs', id), {
       actorUid: actorUid.slice(0, 128),
       actorName: actorName.slice(0, 120),
+      ...(actorEmail ? { actorEmail } : {}),
       action: action.slice(0, 240),
       category: category.slice(0, 40),
+      ...(target ? { target: target.slice(0, 200) } : {}),
       createdAt: serverTimestamp(),
     });
   } catch {
@@ -155,6 +166,7 @@ export async function createOrBootstrapUserProfile(params: {
         ? 'সুপার অ্যাডমিন প্রোফাইল চালু হয়েছে'
         : 'নতুন প্রার্থী (অ্যাডমিন) নিবন্ধনের অনুরোধ পাঠানো হয়েছে',
       'user',
+      `users/${params.uid}`,
     );
     return { ...payload, createdAt: new Date(), updatedAt: new Date() };
   } catch (error) {
@@ -653,7 +665,13 @@ export async function candidateAdminCreateWorker(params: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    await logActivity(adminUid, params.adminProfile.name, `নতুন মাঠ কর্মী যুক্ত হয়েছে: ${params.name.trim()}`, 'worker');
+    await logActivity(
+      adminUid,
+      params.adminProfile.name,
+      `নতুন মাঠ কর্মী যুক্ত হয়েছে: ${params.name.trim()}`,
+      'worker',
+      `users/${workerUid}`,
+    );
     return {
       profile: {
         ...(workerPayload as unknown as AppUserProfile),
@@ -693,21 +711,70 @@ export async function candidateAdminFetchMyOrders(adminUid: string): Promise<Vid
 }
 
 // ===== SUPER ADMIN ONLY =====
+function sortNewestFirst<T extends { createdAt?: unknown; updatedAt?: unknown }>(rows: T[]): T[] {
+  return [...rows].sort(
+    (a, b) =>
+      toSortableTimestampMs(b.createdAt ?? b.updatedAt) -
+      toSortableTimestampMs(a.createdAt ?? a.updatedAt),
+  );
+}
+
+function formatReadableError(err: unknown, fallback: string): Error {
+  if (err instanceof Error) return err;
+  return new Error(fallback);
+}
+
 export async function adminFetchAllUsers(): Promise<AppUserProfile[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'users'), limit(200)));
-    return snap.docs.map((d) => d.data() as AppUserProfile);
+    const snap = await getDocs(query(collection(db, 'users'), limit(300)));
+    return snap.docs.map((d) => {
+      const data = d.data() as AppUserProfile;
+      return { ...data, uid: data.uid || d.id };
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'users');
   }
 }
 
-export async function adminUpdateUser(uid: string, patch: Partial<AppUserProfile>): Promise<void> {
+export function subscribeAllUsers(
+  onData: (rows: AppUserProfile[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'users'), limit(300)),
+    (snap) => {
+      const rows = snap.docs.map((d) => {
+        const data = d.data() as AppUserProfile;
+        return { ...data, uid: data.uid || d.id };
+      });
+      onData(sortNewestFirst(rows));
+    },
+    (err) => {
+      console.error('subscribeAllUsers error:', err);
+      onError?.(formatReadableError(err, 'ব্যবহারকারী তালিকা লোড করা যায়নি।'));
+    },
+  );
+}
+
+export async function adminUpdateUser(
+  uid: string,
+  patch: Partial<AppUserProfile>,
+  auditMeta?: { actorUid: string; actorName: string; action: string; category?: string },
+): Promise<void> {
   try {
     await updateDoc(doc(db, 'users', uid), {
       ...patch,
       updatedAt: serverTimestamp(),
     });
+    if (auditMeta) {
+      await logActivity(
+        auditMeta.actorUid,
+        auditMeta.actorName,
+        auditMeta.action,
+        auditMeta.category || 'admin_user_update',
+        `users/${uid}`,
+      );
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
   }
@@ -715,11 +782,37 @@ export async function adminUpdateUser(uid: string, patch: Partial<AppUserProfile
 
 export async function superAdminFetchRegistrationRequests(): Promise<RegistrationRequestRecord[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'registrationRequests'), orderBy('createdAt', 'desc'), limit(200)));
-    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RegistrationRequestRecord, 'id'>) }));
+    // Avoid orderBy('createdAt') so mixed ISO-string and Timestamp documents are never dropped or index-blocked
+    const snap = await getDocs(query(collection(db, 'registrationRequests'), limit(200)));
+    const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RegistrationRequestRecord, 'id'>) }));
+    return sortNewestFirst(rows);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'registrationRequests');
   }
+}
+
+export function subscribeRegistrationRequests(
+  onData: (rows: RegistrationRequestRecord[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'registrationRequests'), limit(200)),
+    (snap) => {
+      const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RegistrationRequestRecord, 'id'>) }));
+      onData(sortNewestFirst(rows));
+    },
+    (err) => {
+      console.error('subscribeRegistrationRequests error:', err);
+      onError?.(formatReadableError(err, 'নিবন্ধনের অনুরোধ লোড করা যায়নি।'));
+    },
+  );
+}
+
+function isNotFoundFirestoreError(err: unknown): boolean {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+  const msg = err instanceof Error ? err.message : String(err);
+  return code === 'not-found' || msg.includes('No document to update');
 }
 
 export async function superAdminApproveCandidateRequest(params: {
@@ -742,16 +835,23 @@ export async function superAdminApproveCandidateRequest(params: {
       approvedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    await updateDoc(doc(db, 'registrationRequests', params.request.id), {
-      ...requestPatch,
-      reviewedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    if (params.request.source !== 'user_fallback') {
+      try {
+        await updateDoc(doc(db, 'registrationRequests', params.request.id), {
+          ...requestPatch,
+          reviewedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (reqErr) {
+        if (!isNotFoundFirestoreError(reqErr)) throw reqErr;
+      }
+    }
     await logActivity(
       params.approverUid,
       params.approverName,
       `প্রার্থী (অ্যাডমিন) অনুমোদিত হয়েছে: ${params.request.name}`,
       'approval',
+      `users/${params.request.uid}`,
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `registrationRequests/${params.request.id}`);
@@ -772,16 +872,23 @@ export async function superAdminRejectCandidateRequest(params: {
       approvedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    await updateDoc(doc(db, 'registrationRequests', params.request.id), {
-      ...requestPatch,
-      reviewedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    if (params.request.source !== 'user_fallback') {
+      try {
+        await updateDoc(doc(db, 'registrationRequests', params.request.id), {
+          ...requestPatch,
+          reviewedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (reqErr) {
+        if (!isNotFoundFirestoreError(reqErr)) throw reqErr;
+      }
+    }
     await logActivity(
       params.approverUid,
       params.approverName,
       `প্রার্থী (অ্যাডমিন) আবেদন বাতিল হয়েছে: ${params.request.name}`,
       'approval',
+      `users/${params.request.uid}`,
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `registrationRequests/${params.request.id}`);
@@ -790,11 +897,63 @@ export async function superAdminRejectCandidateRequest(params: {
 
 export async function adminFetchAllOrders(): Promise<VideoOrder[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(200)));
-    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VideoOrder, 'id'>) }));
+    const snap = await getDocs(query(collection(db, 'orders'), limit(200)));
+    const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VideoOrder, 'id'>) }));
+    return sortNewestFirst(rows);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'orders');
   }
+}
+
+export function subscribeAllOrders(
+  onData: (rows: VideoOrder[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'orders'), limit(200)),
+    (snap) => {
+      const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VideoOrder, 'id'>) }));
+      onData(sortNewestFirst(rows));
+    },
+    (err) => {
+      console.error('subscribeAllOrders error:', err);
+      onError?.(formatReadableError(err, 'ভিডিও অর্ডার লোড করা যায়নি।'));
+    },
+  );
+}
+
+export function subscribeAllPosterOrders(
+  onData: (rows: PosterOrderRecord[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'posterOrders'), limit(200)),
+    (snap) => {
+      const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PosterOrderRecord, 'id'>) }));
+      onData(sortNewestFirst(rows));
+    },
+    (err) => {
+      console.error('subscribeAllPosterOrders error:', err);
+      onError?.(formatReadableError(err, 'পোস্টার অর্ডার লোড করা যায়নি।'));
+    },
+  );
+}
+
+export function subscribeAllPayments(
+  onData: (rows: PaymentRecord[]) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'payments'), limit(300)),
+    (snap) => {
+      const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentRecord, 'id'>) }));
+      onData(sortNewestFirst(rows));
+    },
+    (err) => {
+      console.error('subscribeAllPayments error:', err);
+      onError?.(formatReadableError(err, 'পেমেন্ট তথ্য লোড করা যায়নি।'));
+    },
+  );
 }
 
 export async function adminUpdateOrderStatus(orderId: string, status: OrderStatus): Promise<void> {
@@ -825,16 +984,30 @@ export async function adminFetchWorkerLocations(): Promise<WorkerLocationRecord[
 
 export async function adminFetchActivityLogs(): Promise<ActivityLogRecord[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'activityLogs'), orderBy('createdAt', 'desc'), limit(80)));
-    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ActivityLogRecord, 'id'>) }));
+    const snap = await getDocs(query(collection(db, 'activityLogs'), limit(80)));
+    const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ActivityLogRecord, 'id'>) }));
+    return sortNewestFirst(rows);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'activityLogs');
   }
 }
 
-export async function adminDeleteDoc(colName: string, docId: string): Promise<void> {
+export async function adminDeleteDoc(
+  colName: string,
+  docId: string,
+  auditMeta?: { actorUid: string; actorName: string; action: string },
+): Promise<void> {
   try {
     await deleteDoc(doc(db, colName, docId));
+    if (auditMeta) {
+      await logActivity(
+        auditMeta.actorUid,
+        auditMeta.actorName,
+        auditMeta.action,
+        'admin_delete',
+        `${colName}/${docId}`,
+      );
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `${colName}/${docId}`);
   }

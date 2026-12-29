@@ -23,6 +23,23 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isSyntheticWorkerEmail() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.matches('^w[0-9]+@worker\\.votermath\\.app$');
+    }
+
+    function isVerifiedOrSyntheticWorker() {
+      return isVerified() || isSyntheticWorkerEmail();
+    }
+
+    function matchesAuthEmail(emailVal) {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && emailVal is string
+        && emailVal.trim().lower() == request.auth.token.email.trim().lower();
+    }
+
     function isSuperAdmin() {
       return isVerified()
         && request.auth.token.email is string
@@ -42,11 +59,11 @@ service cloud.firestore {
     }
 
     function isApprovedAdmin() {
-      return isSignedIn() && callerDoc().role == 'admin' && callerDoc().status == 'approved';
+      return isVerified() && callerDoc().role == 'admin' && callerDoc().status == 'approved';
     }
 
     function isApprovedWorker() {
-      return isSignedIn() && callerDoc().role == 'worker' && callerDoc().status == 'approved';
+      return isVerifiedOrSyntheticWorker() && callerDoc().role == 'worker' && callerDoc().status == 'approved';
     }
 
     function callerCandidateId() {
@@ -80,6 +97,14 @@ service cloud.firestore {
 
     function isOptionalTimestamp(data, field) {
       return !(field in data) || (data[field] is timestamp);
+    }
+
+    function isTimestampOrIsoString(val) {
+      return val is timestamp || (val is string && val.size() >= 1 && val.size() <= 64);
+    }
+
+    function isOptionalTimestampOrIsoString(data, field) {
+      return !(field in data) || isTimestampOrIsoString(data[field]);
     }
 
     function allPermissionsFalse(perms) {
@@ -117,7 +142,7 @@ service cloud.firestore {
     }
 
     function isValidUserDoc(data) {
-      return data.keys().hasAll(['uid', 'name', 'phone', 'role', 'status', 'locationConsent', 'permissions', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['uid', 'name', 'role', 'status', 'permissions', 'createdAt'])
         && data.keys().hasOnly([
           'uid', 'email', 'name', 'phone', 'post', 'union', 'ward', 'upazila',
           'district', 'symbol', 'role', 'requestedRole', 'status', 'candidateId',
@@ -127,11 +152,11 @@ service cloud.firestore {
         ])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
-        && data.phone is string && data.phone.size() <= 24
+        && isOptionalString(data, 'phone', 24)
         && data.role in ['super_admin', 'admin', 'worker', 'user']
         && data.status in ['pending', 'approved', 'suspended', 'rejected']
         && (!('requestedRole' in data) || data.requestedRole in ['admin'])
-        && data.locationConsent is bool
+        && (!('locationConsent' in data) || data.locationConsent is bool)
         && (!('onDuty' in data) || data.onDuty is bool)
         && isOptionalString(data, 'dutyStartedAt', 40)
         && isValidPermissionsMap(data.permissions)
@@ -146,37 +171,39 @@ service cloud.firestore {
         && isOptionalString(data, 'ownerAdminId', 128)
         && isOptionalString(data, 'createdBy', 128)
         && isOptionalString(data, 'approvedBy', 128)
-        && isOptionalTimestamp(data, 'approvedAt')
+        && isOptionalTimestampOrIsoString(data, 'approvedAt')
         && isOptionalString(data, 'assignedUnion', 120)
         && isOptionalString(data, 'assignedWard', 30)
         && isOptionalString(data, 'assignedCenter', 140)
         && isOptionalString(data, 'workerRoleLabel', 100)
         && isOptionalString(data, 'workerArea', 120)
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && isTimestampOrIsoString(data.createdAt)
+        && isOptionalTimestampOrIsoString(data, 'updatedAt');
     }
 
     function isValidRegistrationRequest(data) {
-      return data.keys().hasAll(['uid', 'name', 'email', 'phone', 'requestedRole', 'status', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['uid', 'name', 'email', 'requestedRole', 'status', 'createdAt'])
         && data.keys().hasOnly([
-          'uid', 'name', 'email', 'phone', 'post', 'union', 'ward',
+          'uid', 'name', 'email', 'phone', 'post', 'union', 'ward', 'upazila', 'district',
           'requestedRole', 'status', 'reviewedBy', 'reviewedAt', 'reviewNote',
           'createdAt', 'updatedAt'
         ])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
-        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 24
+        && isOptionalString(data, 'phone', 24)
         && data.requestedRole == 'admin'
         && data.status in ['pending', 'approved', 'rejected']
         && isOptionalString(data, 'post', 60)
         && isOptionalString(data, 'union', 120)
         && isOptionalString(data, 'ward', 30)
+        && isOptionalString(data, 'upazila', 80)
+        && isOptionalString(data, 'district', 80)
         && isOptionalString(data, 'reviewedBy', 128)
-        && isOptionalTimestamp(data, 'reviewedAt')
+        && isOptionalTimestampOrIsoString(data, 'reviewedAt')
         && isOptionalString(data, 'reviewNote', 300)
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && isTimestampOrIsoString(data.createdAt)
+        && isOptionalTimestampOrIsoString(data, 'updatedAt');
     }
 
     function isValidOrder(data) {
@@ -568,11 +595,13 @@ service cloud.firestore {
 
     function isValidActivityLog(data) {
       return data.keys().hasAll(['actorUid', 'action', 'category', 'createdAt'])
-        && data.keys().hasOnly(['actorUid', 'actorName', 'action', 'category', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorName', 'actorEmail', 'action', 'category', 'target', 'createdAt'])
         && data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128
         && data.action is string && data.action.size() >= 1 && data.action.size() <= 240
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
         && isOptionalString(data, 'actorName', 120)
+        && isOptionalString(data, 'actorEmail', 200)
+        && isOptionalString(data, 'target', 200)
         && data.createdAt is timestamp;
     }
 
@@ -591,9 +620,12 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isSuperAdmin()
-          // Candidate Admin self-registration (pending only, zero permissions, no self-escalation)
+          // Candidate Admin self-registration (pending only, zero permissions, uid+email match, no self-escalation)
           || (
             isAuthenticatedOwner(uid)
+            && ('email' in incoming()) && matchesAuthEmail(incoming().email)
+            && ('phone' in incoming()) && incoming().phone is string
+            && ('locationConsent' in incoming()) && incoming().locationConsent == false
             && incoming().role == 'user'
             && incoming().get('requestedRole', 'admin') == 'admin'
             && incoming().status == 'pending'
@@ -601,7 +633,6 @@ service cloud.firestore {
             && incoming().get('ownerAdminId', uid) == uid
             && !('approvedBy' in incoming())
             && !('approvedAt' in incoming())
-            && incoming().locationConsent == false
             && allPermissionsFalse(incoming().permissions)
           )
           // Approved Candidate Admin creating a field worker strictly under own candidateId
@@ -619,10 +650,12 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isSuperAdmin()
-          // User updating own basic profile fields only (role/status/tenant/permissions locked)
+          // User updating own basic profile fields only (verified or synthetic worker; protected fields locked)
           || (
             isAuthenticatedOwner(uid)
+            && isVerifiedOrSyntheticWorker()
             && incoming().uid == existing().uid
+            && incoming().get('email', '') == existing().get('email', '')
             && incoming().role == existing().role
             && incoming().status == existing().status
             && incoming().permissions == existing().permissions
@@ -654,7 +687,10 @@ service cloud.firestore {
       allow get: if isValidId(reqId) && (isSuperAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
       allow list: if isSuperAdmin();
       allow create: if isValidId(reqId) && isSignedIn() && isValidRegistrationRequest(incoming())
+        && reqId == 'req-' + request.auth.uid
         && incoming().uid == request.auth.uid
+        && matchesAuthEmail(incoming().email)
+        && ('phone' in incoming()) && incoming().phone is string && incoming().phone.size() >= 6
         && incoming().requestedRole == 'admin'
         && incoming().status == 'pending'
         && !('reviewedBy' in incoming())
@@ -689,6 +725,11 @@ service cloud.firestore {
           !('candidateId' in incoming())
           || incoming().candidateId == ''
           || (isSignedIn() && incoming().candidateId == request.auth.uid)
+        )
+        && (
+          !('ownerAdminId' in incoming())
+          || incoming().ownerAdminId == ''
+          || (isSignedIn() && incoming().ownerAdminId == request.auth.uid)
         );
       allow update: if isValidId(orderId) && isSuperAdmin() && isValidOrder(incoming())
         && incoming().createdAt == existing().createdAt
@@ -745,6 +786,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().createdAt == existing().createdAt
         && incoming().get('candidateId', '') == existing().get('candidateId', '')
+        && incoming().get('ownerAdminId', '') == existing().get('ownerAdminId', '')
         && (
           isSuperAdmin()
           || (isApprovedAdmin() && existing().get('candidateId', existing().ownerUid) == request.auth.uid)
@@ -766,6 +808,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().createdAt == existing().createdAt
         && incoming().get('candidateId', '') == existing().get('candidateId', '')
+        && incoming().get('ownerAdminId', '') == existing().get('ownerAdminId', '')
         && canAccessTenant(existing());
       allow delete: if isValidId(promiseId) && isSuperAdmin();
     }
@@ -784,6 +827,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().createdAt == existing().createdAt
         && incoming().get('candidateId', '') == existing().get('candidateId', '')
+        && incoming().get('ownerAdminId', '') == existing().get('ownerAdminId', '')
         && canAccessTenant(existing());
       allow delete: if isValidId(pinId) && isSuperAdmin();
     }
@@ -802,6 +846,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().createdAt == existing().createdAt
         && incoming().get('candidateId', '') == existing().get('candidateId', '')
+        && incoming().get('ownerAdminId', '') == existing().get('ownerAdminId', '')
         && canAccessTenant(existing());
       allow delete: if isValidId(moveId) && isSuperAdmin();
     }
@@ -830,6 +875,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().createdAt == existing().createdAt
         && incoming().get('candidateId', '') == existing().get('candidateId', '')
+        && incoming().get('ownerAdminId', '') == existing().get('ownerAdminId', '')
         && (
           isSuperAdmin()
           || (isApprovedAdmin() && existing().get('candidateId', existing().ownerUid) == request.auth.uid)
@@ -864,6 +910,7 @@ service cloud.firestore {
             isApprovedAdmin()
             && existing().get('candidateId', existing().ownerUid) == request.auth.uid
             && incoming().get('candidateId', '') == existing().get('candidateId', '')
+            && incoming().get('ownerAdminId', '') == existing().get('ownerAdminId', '')
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'platform', 'templateType', 'content', 'scheduledFor', 'status', 'adminNote', 'updatedAt'
             ])
@@ -881,7 +928,7 @@ service cloud.firestore {
       );
       allow list: if isSuperAdmin()
         || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid);
-      allow create: if isValidId(uid) && isAuthenticatedOwner(uid) && !isSuperAdmin()
+      allow create: if isValidId(uid) && isAuthenticatedOwner(uid) && isVerifiedOrSyntheticWorker() && !isSuperAdmin()
         && isValidWorkerLocation(incoming())
         && incoming().uid == uid
         && incoming().get('candidateId', '') == callerCandidateId()
@@ -891,7 +938,7 @@ service cloud.firestore {
         && callerDoc().status == 'approved'
         && callerDoc().locationConsent == true
         && (incoming().sharing == false || incoming().get('onDuty', false) == true);
-      allow update: if isValidId(uid) && isAuthenticatedOwner(uid) && !isSuperAdmin()
+      allow update: if isValidId(uid) && isAuthenticatedOwner(uid) && isVerifiedOrSyntheticWorker() && !isSuperAdmin()
         && isValidWorkerLocation(incoming())
         && incoming().uid == uid
         && incoming().get('candidateId', '') == callerCandidateId()
@@ -1076,12 +1123,13 @@ service cloud.firestore {
       allow delete: if isValidId(paymentId) && isSuperAdmin();
     }
 
-    // ACTIVITY LOGS
+    // ACTIVITY LOGS (Append-only audit trail; Super Admin reads/manages only)
     match /activityLogs/{logId} {
       allow get: if isValidId(logId) && isSuperAdmin();
       allow list: if isSuperAdmin();
       allow create: if isValidId(logId) && isSignedIn() && isValidActivityLog(incoming())
         && incoming().actorUid == request.auth.uid
+        && (!('actorEmail' in incoming()) || incoming().actorEmail == '' || matchesAuthEmail(incoming().actorEmail))
         && incoming().createdAt == request.time;
       allow update: if isValidId(logId) && isSuperAdmin();
       allow delete: if isValidId(logId) && isSuperAdmin();

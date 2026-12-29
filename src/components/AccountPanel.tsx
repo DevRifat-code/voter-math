@@ -16,9 +16,10 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { BRAND_INFO, FEATURE_LIST, type AppUserProfile, type AppView } from '../types/app';
-import { PendingApprovalScreen } from './PermissionLock';
+import { PendingApprovalScreen, EmailVerificationScreen } from './PermissionLock';
 import {
   buildWorkerLoginEmail,
+  getCooldownRemainingSeconds,
   getEffectiveRole,
   getRoleLabelBn,
   getStatusLabelBn,
@@ -26,6 +27,8 @@ import {
   isApprovedAdmin,
   isApprovedWorker,
   isSuperAdminUser,
+  isSyntheticWorkerEmail,
+  toBengaliDigits,
   validateBanglaPhone,
 } from '../utils/electionMath';
 import {
@@ -34,10 +37,16 @@ import {
   signUpWithEmail,
   resetPasswordByEmail,
 } from '../lib/firebase';
+import { logActivity } from '../lib/db';
+
+const AUTH_THROTTLE_MS = 3_000;
+const RESET_COOLDOWN_MS = 30_000;
 
 interface Props {
   isAuthenticated: boolean;
   authEmail?: string | null;
+  emailVerified?: boolean;
+  onEmailVerified?: () => void;
   profile: AppUserProfile | null;
   onGoogleLogin: () => Promise<void>;
   onCompleteProfile: (data: { name: string; phone: string; post: string; union: string; ward: string }) => Promise<void>;
@@ -118,6 +127,8 @@ function GoogleGlyph() {
 export function AccountPanel({
   isAuthenticated,
   authEmail,
+  emailVerified,
+  onEmailVerified,
   profile,
   onGoogleLogin,
   onCompleteProfile,
@@ -147,6 +158,17 @@ export function AccountPanel({
   const [activeAction, setActiveAction] = useState<'email' | 'google' | 'reset' | null>(null);
   const [authError, setAuthError] = useState<AuthErrorState | null>(null);
   const [authSuccess, setAuthSuccess] = useState<string | null>(null);
+  const [lastAuthAttemptAt, setLastAuthAttemptAt] = useState(0);
+  const [lastResetAt, setLastResetAt] = useState(0);
+  const [resetCooldownSec, setResetCooldownSec] = useState(0);
+
+  useEffect(() => {
+    if (!lastResetAt) return;
+    const tick = () => setResetCooldownSec(getCooldownRemainingSeconds(lastResetAt, RESET_COOLDOWN_MS));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [lastResetAt]);
 
   // Carry signup/display name smoothly into the existing profile-completion form
   useEffect(() => {
@@ -165,8 +187,14 @@ export function AccountPanel({
 
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (activeAction !== null) return;
     setAuthError(null);
     setAuthSuccess(null);
+    const waitSec = getCooldownRemainingSeconds(lastAuthAttemptAt, AUTH_THROTTLE_MS);
+    if (waitSec > 0) {
+      setAuthError({ message: `অনুগ্রহ করে ${toBengaliDigits(waitSec)} সেকেন্ড অপেক্ষা করে আবার চেষ্টা করুন।` });
+      return;
+    }
     const rawId = email.trim();
     if (!rawId) {
       setAuthError({ message: 'অনুগ্রহ করে ইমেইল অথবা মোবাইল নম্বর লিখুন।' });
@@ -182,8 +210,16 @@ export function AccountPanel({
         ? buildWorkerLoginEmail(rawId)
         : rawId;
     setActiveAction('email');
+    setLastAuthAttemptAt(Date.now());
     try {
-      await signInWithEmail(loginEmail, password);
+      const cred = await signInWithEmail(loginEmail, password);
+      void logActivity(
+        cred.user.uid,
+        cred.user.displayName || loginEmail,
+        'ইমেইল/পাসওয়ার্ড দিয়ে লগইন সম্পন্ন',
+        'auth',
+        `users/${cred.user.uid}`,
+      );
     } catch (err) {
       setAuthError(mapAuthError(err));
     } finally {
@@ -193,8 +229,14 @@ export function AccountPanel({
 
   const handleEmailSignup = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (activeAction !== null) return;
     setAuthError(null);
     setAuthSuccess(null);
+    const waitSec = getCooldownRemainingSeconds(lastAuthAttemptAt, AUTH_THROTTLE_MS);
+    if (waitSec > 0) {
+      setAuthError({ message: `অনুগ্রহ করে ${toBengaliDigits(waitSec)} সেকেন্ড অপেক্ষা করে আবার চেষ্টা করুন।` });
+      return;
+    }
     if (!authName.trim()) {
       setAuthError({ message: 'অনুগ্রহ করে আপনার পূর্ণ নাম লিখুন।' });
       return;
@@ -212,6 +254,7 @@ export function AccountPanel({
       return;
     }
     setActiveAction('email');
+    setLastAuthAttemptAt(Date.now());
     try {
       setName(authName.trim());
       await signUpWithEmail(authName.trim(), email, password);
@@ -224,8 +267,14 @@ export function AccountPanel({
 
   const handlePasswordReset = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (activeAction !== null) return;
     setAuthError(null);
     setAuthSuccess(null);
+    const waitSec = getCooldownRemainingSeconds(lastResetAt, RESET_COOLDOWN_MS);
+    if (waitSec > 0) {
+      setAuthError({ message: `অনুগ্রহ করে ${toBengaliDigits(waitSec)} সেকেন্ড অপেক্ষা করে আবার রিসেট লিংক চান।` });
+      return;
+    }
     if (!email.trim()) {
       setAuthError({ message: 'অনুগ্রহ করে আপনার অ্যাকাউন্টের ইমেইল ঠিকানা লিখুন।' });
       return;
@@ -233,6 +282,7 @@ export function AccountPanel({
     setActiveAction('reset');
     try {
       await resetPasswordByEmail(email);
+      setLastResetAt(Date.now());
       setAuthSuccess(
         'পাসওয়ার্ড রিসেট করার লিংক আপনার ইমেইলে পাঠানো হয়েছে। অনুগ্রহ করে ইনবক্স অথবা স্প্যাম ফোল্ডার চেক করুন।',
       );
@@ -244,11 +294,21 @@ export function AccountPanel({
   };
 
   const handleGoogleClick = async () => {
+    if (activeAction !== null) return;
     setAuthError(null);
     setAuthSuccess(null);
     setActiveAction('google');
     try {
       await onGoogleLogin();
+      if (auth.currentUser) {
+        void logActivity(
+          auth.currentUser.uid,
+          auth.currentUser.displayName || auth.currentUser.email || 'ব্যবহারকারী',
+          'Google দিয়ে লগইন সম্পন্ন',
+          'auth',
+          `users/${auth.currentUser.uid}`,
+        );
+      }
     } catch (err) {
       setAuthError(mapAuthError(err));
     } finally {
@@ -376,7 +436,7 @@ export function AccountPanel({
 
               <button
                 type="submit"
-                disabled={isAuthBusy}
+                disabled={isAuthBusy || resetCooldownSec > 0}
                 className="w-full rounded-full bg-[#006A4E] hover:bg-[#00523C] dark:bg-[#19C37D] dark:hover:bg-[#14A96C] dark:text-[#0B1F17] text-white font-extrabold text-base py-3.5 min-h-[52px] inline-flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60"
               >
                 {activeAction === 'reset' ? (
@@ -384,6 +444,8 @@ export function AccountPanel({
                     <Loader2 className="w-5 h-5 animate-spin" />
                     পাঠানো হচ্ছে...
                   </>
+                ) : resetCooldownSec > 0 ? (
+                  `অপেক্ষা করুন (${toBengaliDigits(resetCooldownSec)} সে.)`
                 ) : (
                   'রিসেট লিংক পাঠান'
                 )}
@@ -708,6 +770,27 @@ export function AccountPanel({
   const superAdmin = isSuperAdminUser(profile);
   const candidateAdmin = isApprovedAdmin(profile) && !superAdmin;
   const fieldWorker = isApprovedWorker(profile);
+
+  const effectiveEmail = authEmail || auth.currentUser?.email || profile.email || '';
+  const needsEmailVerification =
+    typeof emailVerified === 'boolean'
+      ? !emailVerified && !isSyntheticWorkerEmail(effectiveEmail)
+      : Boolean(auth.currentUser && !auth.currentUser.emailVerified && !isSyntheticWorkerEmail(effectiveEmail));
+
+  if (needsEmailVerification) {
+    return (
+      <EmailVerificationScreen
+        email={effectiveEmail}
+        onVerified={() => onEmailVerified?.()}
+        onLogout={onLogout}
+        contextNote={
+          !superAdmin && profile.status !== 'approved'
+            ? 'আপনার নিবন্ধনের অনুরোধ সুপার অ্যাডমিনের কাছে পাঠানো হয়েছে। ইমেইল যাচাই সম্পন্ন করলে অনুমোদনের পর সাথে সাথে প্যানেল চালু হবে।'
+            : undefined
+        }
+      />
+    );
+  }
 
   // Pending / Rejected / Suspended screen for non-Super-Admin accounts
   if (!superAdmin && profile.status !== 'approved') {
