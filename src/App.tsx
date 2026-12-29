@@ -65,7 +65,7 @@ import { PublicHome } from './components/PublicHome';
 import { SampleVideoModal } from './components/SampleVideoModal';
 import { AccountPanel } from './components/AccountPanel';
 import { EmailVerificationScreen, PendingApprovalScreen, PermissionLockScreen } from './components/PermissionLock';
-import { AdminPanel } from './components/AdminPanel'; import { DeviceGate, DeviceApprovalsPanel } from './components/DeviceBinding.tsx/DeviceBinding';
+import { AdminPanel } from './components/AdminPanel'; import { PosterStudio } from './components/PosterStudio'; import { DeviceGate, DeviceApprovalsPanel } from './components/DeviceBinding.tsx/DeviceBinding';
 import { CandidateAdminPanel } from './components/CandidateAdminPanel';
 import { FieldWorkerDashboard } from './components/FieldWorkerDashboard';
 import { ParaCollectionTool, VoterCounterTool, VoterSlipMaker } from './components/tools/VoterTools';
@@ -501,7 +501,7 @@ export default function App() {
         </header>
 
         {/* Worker duty-hours live location indicator */}
-        <DeviceGate profile={profile} /> {profile?.role === 'worker' && profile.locationConsent && profile.onDuty && (
+        <DeviceGate profile={profile} />{profile?.role === 'worker' && <PosterStudio profile={profile} />} {profile?.role === 'worker' && profile.locationConsent && profile.onDuty && (
           <div className="no-print bg-[#E6F4EA] dark:bg-[#16372A] text-[#006A4E] dark:text-[#19C37D] text-xs font-bold text-center py-1 px-4">
             ডিউটি চালু — আপনার লাইভ অবস্থান শুধুমাত্র আপনার প্রার্থী অ্যাডমিন ও সুপার অ্যাডমিন দেখছেন
           </div>
@@ -649,7 +649,7 @@ export default function App() {
 
               {view === 'admin' &&
                 (isSuperAdmin && profile ? (
-                  <><DeviceApprovalsPanel profile={profile} /><AdminPanel currentUser={profile} samples={samples} onSamplesChanged={loadSamples} /></>
+                  <><PosterStudio profile={profile} /><DeviceApprovalsPanel profile={profile} /><AdminPanel currentUser={profile} samples={samples} onSamplesChanged={loadSamples} /></>
                 ) : (
                   <PermissionLockScreen
                     featureLabel="সুপার অ্যাডমিন প্যানেল"
