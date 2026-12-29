@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { addDoc, collection, doc, getDocs, onSnapshot, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { addDoc, collection, doc, getDocs, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import { isMasterAdminEmail } from '../../utils/electionMath';
 import type { UserProfile } from '../../types/app';
@@ -22,7 +22,7 @@ function deviceInfo(profile: UserProfile) {
   };
 }
 async function audit(profile: UserProfile, action: string, targetUid: string) {
-  try { await addDoc(collection(db, 'activityLogs'), { actorUid: profile.uid, actorEmail: profile.email, action, targetUid, candidateId: profile.candidateId || '', createdAt: new Date().toISOString() }); } catch { /* audit best-effort */ }
+  try { await addDoc(collection(db, 'activityLogs'), { actorUid: profile.uid, actorEmail: profile.email, action, targetUid, candidateId: profile.candidateId || '', createdAt: serverTimestamp() }); } catch { /* audit best-effort */ }
 }
 const box: React.CSSProperties = { background: '#06281d', color: '#fff', border: '2px solid #d4af37', borderRadius: 16, padding: 16, margin: '12px auto', maxWidth: 980 };
 const btn: React.CSSProperties = { background: '#d4af37', color: '#06281d', border: 0, borderRadius: 10, padding: '10px 16px', fontWeight: 700, marginRight: 8, minHeight: 44 };
