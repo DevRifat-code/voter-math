@@ -2,14 +2,14 @@ import React from 'react';
 import { BRAND_INFO } from '../types/app';
 
 interface State {
-  hasError: boolean;
+  hasError: boolean; message?: string;
 }
 
 export class ErrorBoundary extends React.Component<{ children: React.ReactNode }, State> {
   public state: State = { hasError: false };
 
-  public static getDerivedStateFromError(): State {
-    return { hasError: true };
+  public static getDerivedStateFromError(error: Error): State {
+    return { hasError: true, message: error?.message || String(error) };
   }
 
   public componentDidCatch(error: Error) {
@@ -24,7 +24,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
             <h1 className="text-2xl font-extrabold text-[#D32F2F] mb-3">দুঃখিত, একটু সমস্যা হয়েছে</h1>
             <p className="text-[#555555] dark:text-[#B6C7BE] mb-6">
               পেজটি আবার রিলোড করে দেখুন। সমস্যা থাকলে কল করুন: {BRAND_INFO.phonePrimary}
-            </p>
+            </p><p style={{fontSize:12,wordBreak:'break-word'}}>{this.state.message}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
