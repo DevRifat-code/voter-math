@@ -12,7 +12,7 @@ export function LiveSafety({ profile }: { profile: UserProfile }) {
   const isSuper = isMasterAdminEmail(profile.email) || profile.role === 'super_admin';
   const isCandidate = profile.role === 'admin';
   const [open, setOpen] = useState(false);
-  const [sharing, setSharing] = useState(false);
+  const [sharing, setSharing] = useState(false); const [duty, setDuty] = useState(false); const wakeRef = useRef<any>(null);
   const [locations, setLocations] = useState<Row[]>([]);
   const [incidents, setIncidents] = useState<Row[]>([]);
   const [centre, setCentre] = useState(''); const [note, setNote] = useState(''); const [msg, setMsg] = useState('');
@@ -31,7 +31,7 @@ export function LiveSafety({ profile }: { profile: UserProfile }) {
     watchId.current = navigator.geolocation.watchPosition((p) => { setDoc(doc(db, 'liveLocations', profile.uid), { uid: profile.uid, name: profile.displayName, email: profile.email, mobile: profile.mobile || '', role: profile.role, candidateId: profile.candidateId || '', lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, sharing: true, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {}); }, () => setMsg('লোকেশন অনুমতি দেওয়া হয়নি'), { enableHighAccuracy: true });
     setSharing(true); setMsg('লাইভ লোকেশন শেয়ার চালু (সাইট খোলা থাকলেই)');
   }
-  async function emergency() {
+  async function toggleDuty() { if (duty) { setDuty(false); stopEmergency(); if (sharing) toggleLocation(); try { await wakeRef.current?.release(); } catch {} wakeRef.current = null; setDoc(doc(db, 'liveLocations', profile.uid), { duty: false, sharing: false, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {}); setMsg('ডিউটি মোড বন্ধ'); return; } try { wakeRef.current = await (navigator as any).wakeLock?.request('screen'); } catch {} if (!sharing) toggleLocation(); setDuty(true); setMsg('🟢 ডিউটি মোড ON — লাইভ লোকেশন + ক্যামেরা শেয়ার হচ্ছে'); try { const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); streamRef.current = stream; if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); } const snap = async () => { const v = videoRef.current; if (!v) return; const c = document.createElement('canvas'); c.width = 640; c.height = 480; c.getContext('2d')!.drawImage(v, 0, 0, 640, 480); await setDoc(doc(db, 'liveLocations', profile.uid), { uid: profile.uid, name: profile.displayName, candidateId: profile.candidateId || '', duty: true, sharing: true, photoDataUrl: c.toDataURL('image/jpeg', 0.65), updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {}); }; await snap(); snapTimer.current = setInterval(snap, 3000); } catch { setMsg('ক্যামেরা অনুমতি দেওয়া হয়নি; ডিউটি লোকেশন চালু আছে'); } } async function emergency() {
     setMsg('জরুরি রিপোর্ট পাঠানো হচ্ছে…');
     const pos: any = await new Promise((res) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(res, () => res(null), { enableHighAccuracy: true, timeout: 8000 }) : res(null));
     const ref = await addDoc(collection(db, 'incidents'), { reporterUid: profile.uid, reporterName: profile.displayName, reporterEmail: profile.email, mobile: profile.mobile || '', candidateId: profile.candidateId || '', centre, note, lat: pos?.coords?.latitude ?? null, lng: pos?.coords?.longitude ?? null, status: 'open', liveSnapshot: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
@@ -54,13 +54,13 @@ export function LiveSafety({ profile }: { profile: UserProfile }) {
     {open && <div>
       <p>গোপনীয়তা: লোকেশন/ক্যামেরা শুধু আপনার অনুমতি ও ট্যাপে চালু হয়, সাইট/PWA খোলা থাকলেই কাজ করে — ব্যাকগ্রাউন্ড ট্র্যাকিং হয় না। গোপন ব্যালট এলাকার ভিতরে ছবি/ভিডিও করবেন না। লাইভ ক্যামেরা = প্রতি ৩ সেকেন্ডে লাইভ ছবি (snapshot); পূর্ণ WebRTC লাইভ ভিডিও এই সংস্করণে নেই।</p>
       {msg && <p>{msg}</p>}
-      <button style={btn} onClick={toggleLocation}>{sharing ? 'লাইভ লোকেশন বন্ধ করুন (ON)' : 'লাইভ লোকেশন চালু করুন (OFF)'}</button>
+      <button style={{ ...btn, background: duty ? '#16a34a' : '#dc2626' }} onClick={toggleDuty}>{duty ? '🟢 ডিউটি মোড ON — বন্ধ করুন' : 'ডিউটি মোড চালু করুন'}</button><button style={btn} onClick={toggleLocation}>{sharing ? 'লাইভ লোকেশন বন্ধ করুন (ON)' : 'লাইভ লোকেশন চালু করুন (OFF)'}</button>
       <input style={inp} placeholder='ভোটকেন্দ্রের নাম' value={centre} onChange={(e) => setCentre(e.target.value)} />
       <input style={inp} placeholder='অনিয়মের বিবরণ' value={note} onChange={(e) => setNote(e.target.value)} />
       <button style={{ ...btn, fontSize: 18 }} onClick={emergency}>🚨 জরুরি — লোকেশন + ক্যামেরা পাঠান</button>
       <button style={btn} onClick={stopEmergency}>ক্যামেরা বন্ধ করুন</button>
       <video ref={videoRef} playsInline muted style={{ width: '100%', maxWidth: 420, display: 'block', borderRadius: 12 }} />
-      {(isSuper || isCandidate) && <div><h3>লাইভ লোকেশন ({isSuper ? 'সবাই' : 'আমার কর্মীরা'})</h3>{locations.map((l) => <div key={l.id} style={{ marginBottom: 8 }}><strong>{l.name}</strong> · {l.sharing ? 'ON' : 'OFF'} · শেষ আপডেট {l.updatedAt}<br /><a style={{ color: '#ffd54f' }} href={`https://maps.google.com/?q=${l.lat},${l.lng}`} target='_blank' rel='noreferrer'>মানচিত্রে দেখুন ({l.lat}, {l.lng})</a></div>)}
+      {(isSuper || isCandidate) && <div><h3>লাইভ লোকেশন ({isSuper ? 'সবাই' : 'আমার কর্মীরা'})</h3>{locations.map((l) => <div key={l.id} style={{ marginBottom: 8 }}><strong>{l.name}</strong> · {l.duty ? '🟢 ডিউটি ON' : l.sharing ? 'ON' : 'OFF'}{l.photoDataUrl && <img src={l.photoDataUrl} style={{width:'100%',maxWidth:420,display:'block',borderRadius:10}} />} · শেষ আপডেট {l.updatedAt}<br /><a style={{ color: '#ffd54f' }} href={`https://maps.google.com/?q=${l.lat},${l.lng}`} target='_blank' rel='noreferrer'>মানচিত্রে দেখুন ({l.lat}, {l.lng})</a></div>)}
       <h3>জরুরি ঘটনা</h3>{incidents.map((i) => <div key={i.id} style={{ marginBottom: 12, background: 'rgba(255,255,255,.06)', padding: 10, borderRadius: 10 }}><strong>{i.reporterName}</strong> · {i.centre} · {i.createdAt}<br />{i.note}<br />{i.photoDataUrl && <img src={i.photoDataUrl} style={{ width: '100%', maxWidth: 420, borderRadius: 10 }} />}<br /><a style={{ color: '#ffd54f' }} href={`https://maps.google.com/?q=${i.lat},${i.lng}`} target='_blank' rel='noreferrer'>লোকেশন</a> <button style={btn} onClick={() => exportIncident(i)}>রিপোর্ট হস্তান্তর (ডাউনলোড)</button><button style={btn} onClick={() => updateDoc(doc(db, 'incidents', i.id), { status: i.status === 'open' ? 'closed' : 'open' })}>{i.status === 'open' ? 'বন্ধ করুন' : 'খুলুন'}</button></div>)}</div>}
     </div>}
   </section>;
