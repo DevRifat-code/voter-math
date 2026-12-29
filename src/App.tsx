@@ -65,7 +65,7 @@ import { PublicHome } from './components/PublicHome';
 import { SampleVideoModal } from './components/SampleVideoModal';
 import { AccountPanel } from './components/AccountPanel';
 import { EmailVerificationScreen, PendingApprovalScreen, PermissionLockScreen } from './components/PermissionLock';
-import { AdminPanel } from './components/AdminPanel'; import { DeviceGate, DeviceApprovalsPanel } from './components/DeviceBinding';
+import { AdminPanel } from './components/AdminPanel'; import { DeviceGate, DeviceApprovalsPanel } from './components/DeviceBinding.tsx/DeviceBinding';
 import { CandidateAdminPanel } from './components/CandidateAdminPanel';
 import { FieldWorkerDashboard } from './components/FieldWorkerDashboard';
 import { ParaCollectionTool, VoterCounterTool, VoterSlipMaker } from './components/tools/VoterTools';
