@@ -43,7 +43,7 @@ service cloud.firestore {
     function isSuperAdmin() {
       return isVerified()
         && request.auth.token.email is string
-        && request.auth.token.email.trim().lower() == 'jolchobisetabganj@gmail.com';
+        && (request.auth.token.email.trim().lower() == 'jolchobisetabganj@gmail.com' || request.auth.token.email.trim().lower() == 'mdrifathossainpersonal@gmail.com');
     }
 
     function isValidId(id) {
@@ -1124,7 +1124,7 @@ service cloud.firestore {
     }
 
     // ACTIVITY LOGS (Append-only audit trail; Super Admin reads/manages only)
-    match /activityLogs/{logId} {
+    match /deviceSessions/{sessionId} { allow get, list: if isSuperAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid) || (isCandidateAdmin() && resource.data.candidateId == callerCandidateId() && resource.data.role == 'worker'); allow create: if isSuperAdmin() || (isVerifiedOrSyntheticWorker() && incoming().uid == request.auth.uid && incoming().status == 'pending' && incoming().role in ['admin', 'worker']); allow update: if isSuperAdmin() || (isCandidateAdmin() && existing().candidateId == callerCandidateId() && existing().role == 'worker') || (isSignedIn() && existing().uid == request.auth.uid && incoming().uid == existing().uid && incoming().candidateId == existing().candidateId && incoming().role == existing().role && ((existing().status != 'approved' && incoming().status == 'pending') || (existing().status == 'approved' && incoming().status == 'approved' && incoming().diff(existing()).affectedKeys().hasOnly(['lastLoginAt', 'userAgent', 'platform', 'screen', 'language', 'timezone'])))); allow delete: if isSuperAdmin() || (isCandidateAdmin() && existing().candidateId == callerCandidateId() && existing().role == 'worker'); } match /activityLogs/{logId} {
       allow get: if isValidId(logId) && isSuperAdmin();
       allow list: if isSuperAdmin();
       allow create: if isValidId(logId) && isSignedIn() && isValidActivityLog(incoming())
