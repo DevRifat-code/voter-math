@@ -65,7 +65,7 @@ import { PublicHome } from './components/PublicHome';
 import { SampleVideoModal } from './components/SampleVideoModal';
 import { AccountPanel } from './components/AccountPanel';
 import { EmailVerificationScreen, PendingApprovalScreen, PermissionLockScreen } from './components/PermissionLock';
-import { AdminPanel } from './components/AdminPanel'; import { PosterStudio } from './components/PosterStudio'; import { DeviceGate, DeviceApprovalsPanel } from './components/DeviceBinding.tsx/DeviceBinding';
+import { AdminPanel } from './components/AdminPanel'; import { PosterStudio } from './components/PosterStudio'; import { DeviceGate } from './components/DeviceBinding.tsx/DeviceBinding';
 import { CandidateAdminPanel } from './components/CandidateAdminPanel';
 import { FieldWorkerDashboard } from './components/FieldWorkerDashboard';
 import { ParaCollectionTool, VoterCounterTool, VoterSlipMaker } from './components/tools/VoterTools';
@@ -649,7 +649,7 @@ export default function App() {
 
               {view === 'admin' &&
                 (isSuperAdmin && profile ? (
-                  <><PosterStudio profile={profile} /><DeviceApprovalsPanel profile={profile} /><AdminPanel currentUser={profile} samples={samples} onSamplesChanged={loadSamples} /></>
+                  <><PosterStudio profile={profile} /><AdminPanel currentUser={profile} samples={samples} onSamplesChanged={loadSamples} /></>
                 ) : (
                   <PermissionLockScreen
                     featureLabel="সুপার অ্যাডমিন প্যানেল"
