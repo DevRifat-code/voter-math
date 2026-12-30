@@ -614,7 +614,7 @@ service cloud.firestore {
       );
       allow list: if isSuperAdmin()
         || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid && resource.data.role == 'worker');
-      allow create: if isValidId(uid) && isValidUserDoc(incoming())
+      allow create: if isAuthenticatedOwner(uid) && incoming().uid == uid && incoming().role == 'user' && incoming().status == 'pending' && incoming().candidateId == uid && incoming().ownerAdminId == uid; allow create: if isValidId(uid) && isValidUserDoc(incoming())
         && incoming().uid == uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
