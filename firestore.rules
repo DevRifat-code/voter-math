@@ -683,7 +683,7 @@ service cloud.firestore {
     }
 
     // REGISTRATION REQUESTS: Candidate Admin self-registration notifications (Super Admin approves/rejects)
-    match /registrationRequests/{reqId} {
+    match /posterPermissions/{permId} {       allow get, list: if isSuperAdmin() || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid);       allow create: if isApprovedAdmin() && incoming().candidateId == request.auth.uid && incoming().status == 'pending';       allow update: if isSuperAdmin() || (isApprovedAdmin() && existing().candidateId == request.auth.uid && incoming().candidateId == existing().candidateId && incoming().status == 'pending');       allow delete: if isSuperAdmin() || (isApprovedAdmin() && existing().candidateId == request.auth.uid);     }     match /registrationRequests/{reqId} {
       allow get: if isValidId(reqId) && (isSuperAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
       allow list: if isSuperAdmin();
       allow create: if isValidId(reqId) && isSignedIn() && isValidRegistrationRequest(incoming())
