@@ -962,7 +962,7 @@ export function CandidateAdminPanel({
               <input required value={wName} onChange={(e) => setWName(e.target.value)} placeholder="কর্মীর পূর্ণ নাম *" className={inputCls} />
               <input required type="tel" value={wPhone} onChange={(e) => setWPhone(e.target.value)} placeholder="মোবাইল নম্বর (017XXXXXXXX) *" className={`${inputCls} tabular-nums`} />
               <input value={wEmail} onChange={(e) => setWEmail(e.target.value)} placeholder="ইমেইল (না দিলে মোবাইল থেকে স্বয়ংক্রিয় হবে)" className={inputCls} />
-              <input required type="text" value={wPassword} onChange={(e) => setWPassword(e.target.value)} placeholder="অস্থায়ী পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *" className={inputCls} />
+              <input required type="password" autoComplete="new-password" value={wPassword} onChange={(e) => setWPassword(e.target.value)} placeholder="অস্থায়ী পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *" className={inputCls} />
               <input value={wWard} onChange={(e) => setWWard(e.target.value)} placeholder="দায়িত্বপ্রাপ্ত ওয়ার্ড (যেমন: ৯)" className={inputCls} />
               <input value={wCenter} onChange={(e) => setWCenter(e.target.value)} placeholder="দায়িত্বপ্রাপ্ত ভোট কেন্দ্র" className={inputCls} />
               <input value={wRoleLabel} onChange={(e) => setWRoleLabel(e.target.value)} placeholder="পদবি (যেমন: পোলিং এজেন্ট / কর্মী)" className={`${inputCls} sm:col-span-2`} />
