@@ -1,67 +1,570 @@
 import { useEffect, useRef, useState } from 'react';
-import { addDoc, collection, doc, onSnapshot, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  MapPin,
+  ShieldAlert,
+  Camera,
+  CameraOff,
+  Download,
+  ExternalLink,
+  CheckCircle2,
+  AlertTriangle,
+  Radio,
+} from 'lucide-react';
+import {
+  addDoc,
+  collection,
+  doc,
+  onSnapshot,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { isMasterAdminEmail } from '../utils/electionMath';
-import type { UserProfile } from '../types/app';
-type Row = Record<string, any> & { id: string };
-const card: React.CSSProperties = { background: '#3b0a0a', color: '#fff', border: '2px solid #ef4444', borderRadius: 16, padding: 16, margin: '12px auto', maxWidth: 980 };
-const btn: React.CSSProperties = { background: '#dc2626', color: '#fff', border: 0, borderRadius: 10, padding: '12px 16px', fontWeight: 800, margin: '4px 6px 4px 0', minHeight: 48 };
-const inp: React.CSSProperties = { display: 'block', width: '100%', padding: 10, borderRadius: 8, margin: '6px 0', boxSizing: 'border-box' };
+import { isMasterAdminEmail, toBengaliDigits } from '../utils/electionMath';
+import type { AppUserProfile } from '../types/app';
+import { EASE_CIVIC } from './MotionPrimitives';
 
-export function LiveSafety({ profile }: { profile: UserProfile }) {
+type Row = Record<string, any> & { id: string };
+
+export function LiveSafety({
+  profile,
+  defaultOpen = false,
+}: {
+  profile: AppUserProfile;
+  defaultOpen?: boolean;
+}) {
   const isSuper = isMasterAdminEmail(profile.email) || profile.role === 'super_admin';
   const isCandidate = profile.role === 'admin';
-  const [open, setOpen] = useState(true);
-  const [sharing, setSharing] = useState(false); const [duty, setDuty] = useState(false); const wakeRef = useRef<any>(null);
+
+  const [open, setOpen] = useState(defaultOpen);
+  const [sharing, setSharing] = useState(false);
+  const [duty, setDuty] = useState(false);
   const [locations, setLocations] = useState<Row[]>([]);
   const [incidents, setIncidents] = useState<Row[]>([]);
-  const [centre, setCentre] = useState(''); const [note, setNote] = useState(''); const [msg, setMsg] = useState('');
-  const watchId = useRef<number | null>(null); const streamRef = useRef<MediaStream | null>(null); const videoRef = useRef<HTMLVideoElement | null>(null); const snapTimer = useRef<any>(null); const incidentId = useRef<string>('');
+  const [centre, setCentre] = useState('');
+  const [note, setNote] = useState('');
+  const [msg, setMsg] = useState('');
+
+  const wakeRef = useRef<{ release?: () => Promise<void> } | null>(null);
+  const watchId = useRef<number | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const snapTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const incidentId = useRef<string>('');
+
   useEffect(() => {
     if (!isSuper && !isCandidate) return;
-    const lq = isSuper ? collection(db, 'liveLocations') : query(collection(db, 'liveLocations'), where('candidateId', '==', profile.candidateId || '__none__'));
-    const iq = isSuper ? collection(db, 'incidents') : query(collection(db, 'incidents'), where('candidateId', '==', profile.candidateId || '__none__'));
-    const u1 = onSnapshot(lq as any, (s) => setLocations(s.docs.map((d) => ({ id: d.id, ...d.data() }))), () => {});
-    const u2 = onSnapshot(iq as any, (s) => setIncidents(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a: any, b: any) => String(b.createdAt).localeCompare(String(a.createdAt)))), () => {});
-    return () => { u1(); u2(); };
-  }, [isSuper, isCandidate, profile.candidateId]);
+    const lq = isSuper
+      ? collection(db, 'liveLocations')
+      : query(collection(db, 'liveLocations'), where('candidateId', '==', profile.candidateId || profile.uid));
+    const iq = isSuper
+      ? collection(db, 'incidents')
+      : query(collection(db, 'incidents'), where('candidateId', '==', profile.candidateId || profile.uid));
+
+    const u1 = onSnapshot(lq, (s) => setLocations(s.docs.map((d) => ({ id: d.id, ...d.data() }))), () => {});
+    const u2 = onSnapshot(
+      iq,
+      (s) =>
+        setIncidents(
+          s.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a: Row, b: Row) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))),
+        ),
+      () => {},
+    );
+    return () => {
+      u1();
+      u2();
+    };
+  }, [isSuper, isCandidate, profile.candidateId, profile.uid]);
+
+  useEffect(() => {
+    return () => {
+      if (watchId.current !== null) navigator.geolocation?.clearWatch(watchId.current);
+      if (snapTimer.current) clearInterval(snapTimer.current);
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
   function toggleLocation() {
-    if (sharing) { if (watchId.current !== null) navigator.geolocation.clearWatch(watchId.current); watchId.current = null; setSharing(false); setDoc(doc(db, 'liveLocations', profile.uid), { uid: profile.uid, candidateId: profile.candidateId || profile.uid, name: profile.name || profile.email || 'User', sharing: false, updatedAt: new Date().toISOString() }, { merge: true }).catch((e: any) => setMsg('লাইভ আপডেট পাঠানো যায়নি: ' + (e?.code || e?.message || e))); return; }
-    if (!navigator.geolocation) return setMsg('এই ব্রাউজারে লোকেশন নেই');
-    watchId.current = navigator.geolocation.watchPosition((p) => { setDoc(doc(db, 'liveLocations', profile.uid), { uid: profile.uid, name: profile.displayName, email: profile.email, mobile: profile.mobile || '', role: profile.role, candidateId: profile.candidateId || profile.uid, lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, sharing: true, updatedAt: new Date().toISOString() }, { merge: true }).catch((e: any) => setMsg('লাইভ আপডেট পাঠানো যায়নি: ' + (e?.code || e?.message || e))); }, () => setMsg('লোকেশন অনুমতি দেওয়া হয়নি'), { enableHighAccuracy: true });
-    setSharing(true); setMsg('লাইভ লোকেশন শেয়ার চালু (সাইট খোলা থাকলেই)');
+    if (sharing) {
+      if (watchId.current !== null) navigator.geolocation.clearWatch(watchId.current);
+      watchId.current = null;
+      setSharing(false);
+      setDoc(
+        doc(db, 'liveLocations', profile.uid),
+        { uid: profile.uid, sharing: false, updatedAt: new Date().toISOString() },
+        { merge: true },
+      ).catch(() => {});
+      setMsg('লাইভ লোকেশন শেয়ার বন্ধ করা হয়েছে।');
+      return;
+    }
+
+    if (!navigator.geolocation) {
+      setMsg('এই ব্রাউজারে লোকেশন সুবিধা নেই।');
+      return;
+    }
+
+    watchId.current = navigator.geolocation.watchPosition(
+      (p) => {
+        setDoc(
+          doc(db, 'liveLocations', profile.uid),
+          {
+            uid: profile.uid,
+            name: profile.name,
+            email: profile.email || '',
+            phone: profile.phone || '',
+            role: profile.role,
+            candidateId: profile.candidateId || profile.uid,
+            lat: p.coords.latitude,
+            lng: p.coords.longitude,
+            accuracy: p.coords.accuracy,
+            sharing: true,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true },
+        ).catch(() => {});
+      },
+      () => setMsg('লোকেশন অনুমতি দেওয়া হয়নি।'),
+      { enableHighAccuracy: true },
+    );
+    setSharing(true);
+    setMsg('লাইভ লোকেশন শেয়ার চালু (অ্যাপ খোলা থাকলেই কাজ করে)।');
   }
-  async function toggleDuty() { if (duty) { setDuty(false); stopEmergency(); if (sharing) toggleLocation(); try { await wakeRef.current?.release(); } catch {} wakeRef.current = null; setDoc(doc(db, 'liveLocations', profile.uid), { uid: profile.uid, candidateId: profile.candidateId || profile.uid, name: profile.displayName || profile.name || profile.email || 'User', duty: false, sharing: false, updatedAt: new Date().toISOString() }, { merge: true }).catch((e: any) => setMsg('লাইভ আপডেট পাঠানো যায়নি: ' + (e?.code || e?.message || e))); setMsg('ডিউটি মোড বন্ধ'); return; } try { wakeRef.current = await (navigator as any).wakeLock?.request('screen'); } catch {} if (!sharing) toggleLocation(); setDuty(true); setMsg('🟢 ডিউটি মোড ON — লাইভ লোকেশন + ক্যামেরা শেয়ার হচ্ছে'); try { const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); streamRef.current = stream; if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); } const snap = async () => { const v = videoRef.current; if (!v) return; const c = document.createElement('canvas'); c.width = 640; c.height = 480; c.getContext('2d')!.drawImage(v, 0, 0, 640, 480); await setDoc(doc(db, 'liveLocations', profile.uid), { uid: profile.uid, name: profile.displayName || profile.name || profile.email || 'User', candidateId: profile.candidateId || profile.uid, duty: true, sharing: true, photoDataUrl: c.toDataURL('image/jpeg', 0.65), updatedAt: new Date().toISOString() }, { merge: true }).catch((e: any) => setMsg('লাইভ আপডেট পাঠানো যায়নি: ' + (e?.code || e?.message || e))); }; await snap(); setMsg('✅ ডিউটি ON — লাইভ স্ন্যাপশট পাঠানো হচ্ছে, সুপার অ্যাডমিন লাইভ লোকেশন (সবাই)-তে দেখতে পাবেন'); snapTimer.current = setInterval(snap, 3000); } catch { setMsg('ক্যামেরা অনুমতি দেওয়া হয়নি; ডিউটি লোকেশন চালু আছে'); } } async function emergency() {
-    setMsg('জরুরি রিপোর্ট পাঠানো হচ্ছে…');
-    const pos: any = await new Promise((res) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(res, () => res(null), { enableHighAccuracy: true, timeout: 8000 }) : res(null));
-    const ref = await addDoc(collection(db, 'incidents'), { reporterUid: profile.uid, reporterName: profile.displayName, reporterEmail: profile.email, mobile: profile.mobile || '', candidateId: profile.candidateId || profile.uid, centre, note, lat: pos?.coords?.latitude ?? null, lng: pos?.coords?.longitude ?? null, status: 'open', liveSnapshot: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
-    incidentId.current = ref.id; setMsg('জরুরি রিপোর্ট পাঠানো হয়েছে 🚨 এখন ক্যামেরা অনুমতি দিন');
+
+  function stopCamera() {
+    if (snapTimer.current) clearInterval(snapTimer.current);
+    snapTimer.current = null;
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setMsg('লাইভ ক্যামেরা বন্ধ করা হয়েছে।');
+  }
+
+  async function toggleDuty() {
+    if (duty) {
+      setDuty(false);
+      stopCamera();
+      if (sharing) toggleLocation();
+      try {
+        await wakeRef.current?.release?.();
+      } catch {
+        // ignore wakeLock release errors
+      }
+      wakeRef.current = null;
+      setDoc(
+        doc(db, 'liveLocations', profile.uid),
+        { uid: profile.uid, duty: false, sharing: false, updatedAt: new Date().toISOString() },
+        { merge: true },
+      ).catch(() => {});
+      setMsg('ডিউটি মোড বন্ধ করা হয়েছে।');
+      return;
+    }
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-      streamRef.current = stream; if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
-      const snap = async () => { const v = videoRef.current; if (!v || !incidentId.current) return; const c = document.createElement('canvas'); c.width = 640; c.height = 480; c.getContext('2d')!.drawImage(v, 0, 0, 640, 480); await updateDoc(doc(db, 'incidents', incidentId.current), { photoDataUrl: c.toDataURL('image/jpeg', 0.65), updatedAt: new Date().toISOString() }).catch((e: any) => setMsg('লাইভ আপডেট পাঠানো যায়নি: ' + (e?.code || e?.message || e))); };
-      await snap(); setMsg('✅ ডিউটি ON — লাইভ স্ন্যাপশট পাঠানো হচ্ছে, সুপার অ্যাডমিন লাইভ লোকেশন (সবাই)-তে দেখতে পাবেন'); snapTimer.current = setInterval(snap, 3000);
-    } catch { setMsg('ক্যামেরা অনুমতি দেওয়া হয়নি; লোকেশনসহ রিপোর্ট পাঠানো হয়েছে'); }
+      wakeRef.current = await (navigator as Navigator & { wakeLock?: { request: (type: string) => Promise<{ release?: () => Promise<void> }> } }).wakeLock?.request('screen') ?? null;
+    } catch {
+      // ignore unsupported wakeLock
+    }
+    if (!sharing) toggleLocation();
+    setDuty(true);
+    setMsg('ডিউটি মোড চালু — লাইভ লোকেশন ও ক্যামেরা স্ন্যাপশট শেয়ার হচ্ছে।');
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' },
+        audio: false,
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+      const snap = async () => {
+        const v = videoRef.current;
+        if (!v) return;
+        const c = document.createElement('canvas');
+        c.width = 640;
+        c.height = 480;
+        c.getContext('2d')!.drawImage(v, 0, 0, 640, 480);
+        await setDoc(
+          doc(db, 'liveLocations', profile.uid),
+          {
+            uid: profile.uid,
+            name: profile.name,
+            candidateId: profile.candidateId || profile.uid,
+            duty: true,
+            sharing: true,
+            photoDataUrl: c.toDataURL('image/jpeg', 0.65),
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true },
+        ).catch(() => {});
+      };
+      await snap();
+      snapTimer.current = setInterval(snap, 3000);
+    } catch {
+      setMsg('ক্যামেরা অনুমতি দেওয়া হয়নি; শুধু ডিউটি লোকেশন চালু আছে।');
+    }
   }
-  function stopEmergency() { if (snapTimer.current) clearInterval(snapTimer.current); streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; setMsg('লাইভ ক্যামেরা বন্ধ'); }
+
+  async function sendEmergency() {
+    setMsg('জরুরি রিপোর্ট পাঠানো হচ্ছে...');
+    const pos = await new Promise<GeolocationPosition | null>((res) =>
+      navigator.geolocation
+        ? navigator.geolocation.getCurrentPosition(res, () => res(null), {
+            enableHighAccuracy: true,
+            timeout: 8000,
+          })
+        : res(null),
+    );
+    try {
+      const ref = await addDoc(collection(db, 'incidents'), {
+        reporterUid: profile.uid,
+        reporterName: profile.name,
+        reporterEmail: profile.email || '',
+        phone: profile.phone || '',
+        candidateId: profile.candidateId || profile.uid,
+        centre: centre.trim(),
+        note: note.trim(),
+        lat: pos?.coords?.latitude ?? null,
+        lng: pos?.coords?.longitude ?? null,
+        status: 'open',
+        liveSnapshot: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      incidentId.current = ref.id;
+      setMsg('জরুরি রিপোর্ট পাঠানো হয়েছে। এখন ক্যামেরা অনুমতি দিন।');
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment' },
+          audio: false,
+        });
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+        const snap = async () => {
+          const v = videoRef.current;
+          if (!v || !incidentId.current) return;
+          const c = document.createElement('canvas');
+          c.width = 640;
+          c.height = 480;
+          c.getContext('2d')!.drawImage(v, 0, 0, 640, 480);
+          await updateDoc(doc(db, 'incidents', incidentId.current), {
+            photoDataUrl: c.toDataURL('image/jpeg', 0.65),
+            updatedAt: new Date().toISOString(),
+          }).catch(() => {});
+        };
+        await snap();
+        snapTimer.current = setInterval(snap, 3000);
+      } catch {
+        setMsg('ক্যামেরা অনুমতি দেওয়া হয়নি; লোকেশনসহ রিপোর্ট পাঠানো হয়েছে।');
+      }
+    } catch {
+      setMsg('জরুরি রিপোর্ট পাঠানো যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।');
+    }
+  }
+
   function exportIncident(i: Row) {
-    const text = `ভোটের মাঠ — জরুরি ঘটনা রিপোর্ট\nসময়: ${i.createdAt}\nরিপোর্টার: ${i.reporterName} (${i.reporterEmail}, ${i.mobile || ''})\nকেন্দ্র: ${i.centre || ''}\nবিবরণ: ${i.note || ''}\nলোকেশন: ${i.lat}, ${i.lng} https://maps.google.com/?q=${i.lat},${i.lng}\nহস্তান্তর: উপজেলা নির্বাচন কর্মকর্তা / UNO ও নিকটস্থ থানা`;
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'incident-report.txt'; a.click();
-    if (i.photoDataUrl) { const b = document.createElement('a'); b.href = i.photoDataUrl; b.download = 'incident-photo.jpg'; b.click(); }
+    const text = `ভোটের মাঠ — জরুরি ঘটনা রিপোর্ট\nসময়: ${i.createdAt}\nরিপোর্টার: ${i.reporterName} (${i.reporterEmail || ''}, ${i.phone || i.mobile || ''})\nকেন্দ্র: ${i.centre || ''}\nবিবরণ: ${i.note || ''}\nলোকেশন: ${i.lat}, ${i.lng} https://maps.google.com/?q=${i.lat},${i.lng}\nহস্তান্তর: উপজেলা নির্বাচন কর্মকর্তা / UNO ও নিকটস্থ থানা`;
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'incident-report.txt';
+    a.click();
+    if (i.photoDataUrl) {
+      const b = document.createElement('a');
+      b.href = i.photoDataUrl;
+      b.download = 'incident-photo.jpg';
+      b.click();
+    }
   }
-  return <section style={card}>
-    <button style={btn} onClick={() => setOpen(!open)}>📍 লাইভ লোকেশন ও 🚨 জরুরি {incidents.filter((i) => i.status === 'open').length ? `(${incidents.filter((i) => i.status === 'open').length})` : ''}</button>
-    {open && <div>
-      <p>গোপনীয়তা: লোকেশন/ক্যামেরা শুধু আপনার অনুমতি ও ট্যাপে চালু হয়, সাইট/PWA খোলা থাকলেই কাজ করে — ব্যাকগ্রাউন্ড ট্র্যাকিং হয় না। গোপন ব্যালট এলাকার ভিতরে ছবি/ভিডিও করবেন না। লাইভ ক্যামেরা = প্রতি ৩ সেকেন্ডে লাইভ ছবি (snapshot); পূর্ণ WebRTC লাইভ ভিডিও এই সংস্করণে নেই।</p>
-      {msg && <p>{msg}</p>}
-      <button style={{ ...btn, background: duty ? '#16a34a' : '#dc2626' }} onClick={toggleDuty}>{duty ? '🟢 ডিউটি মোড ON — বন্ধ করুন' : 'ডিউটি মোড চালু করুন'}</button><button style={btn} onClick={toggleLocation}>{sharing ? 'লাইভ লোকেশন বন্ধ করুন (ON)' : 'লাইভ লোকেশন চালু করুন (OFF)'}</button>
-      <input style={inp} placeholder='ভোটকেন্দ্রের নাম' value={centre} onChange={(e) => setCentre(e.target.value)} />
-      <input style={inp} placeholder='অনিয়মের বিবরণ' value={note} onChange={(e) => setNote(e.target.value)} />
-      <button style={{ ...btn, fontSize: 18 }} onClick={emergency}>🚨 জরুরি — লোকেশন + ক্যামেরা পাঠান</button>
-      <button style={btn} onClick={stopEmergency}>ক্যামেরা বন্ধ করুন</button>
-      <video ref={videoRef} playsInline muted style={{ width: '100%', maxWidth: 420, display: 'block', borderRadius: 12 }} />
-      {(isSuper || isCandidate) && <div><h3>লাইভ লোকেশন ({isSuper ? 'সবাই' : 'আমার কর্মীরা'})</h3>{locations.length === 0 && <p>এখনো কোনো লাইভ ক্যামেরা/লোকেশন আসেনি — কর্মীকে ডিউটি মোড চালু করে ক্যামেরা ও লোকেশন অনুমতি দিতে বলুন। স্ন্যাপশট প্রতি ৩ সেকেন্ডে এখানে আসবে।</p>}{locations.map((l) => <div key={l.id} style={{ marginBottom: 8 }}><strong>{l.name}</strong> · {l.duty ? '🟢 ডিউটি ON' : l.sharing ? 'ON' : 'OFF'}{l.photoDataUrl && <img src={l.photoDataUrl} style={{width:'100%',maxWidth:420,display:'block',borderRadius:10}} />} · শেষ আপডেট {l.updatedAt}<br /><a style={{ color: '#ffd54f' }} href={`https://maps.google.com/?q=${l.lat},${l.lng}`} target='_blank' rel='noreferrer'>মানচিত্রে দেখুন ({l.lat}, {l.lng})</a></div>)}
-      <h3>জরুরি ঘটনা</h3>{incidents.map((i) => <div key={i.id} style={{ marginBottom: 12, background: 'rgba(255,255,255,.06)', padding: 10, borderRadius: 10 }}><strong>{i.reporterName}</strong> · {i.centre} · {i.createdAt}<br />{i.note}<br />{i.photoDataUrl && <img src={i.photoDataUrl} style={{ width: '100%', maxWidth: 420, borderRadius: 10 }} />}<br /><a style={{ color: '#ffd54f' }} href={`https://maps.google.com/?q=${i.lat},${i.lng}`} target='_blank' rel='noreferrer'>লোকেশন</a> <button style={btn} onClick={() => exportIncident(i)}>রিপোর্ট হস্তান্তর (ডাউনলোড)</button><button style={btn} onClick={() => updateDoc(doc(db, 'incidents', i.id), { status: i.status === 'open' ? 'closed' : 'open' })}>{i.status === 'open' ? 'বন্ধ করুন' : 'খুলুন'}</button></div>)}</div>}
-    </div>}
-  {duty && <div style={{position:'fixed',left:0,right:0,bottom:64,padding:12,zIndex:9998,background:'rgba(0,0,0,0.92)',color:'#9ca3af',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:16,textAlign:'center',padding:20}}><div style={{fontSize:22}}>🟢 ডিউটি মোড ON</div><div>লাইভ ক্যামেরা + লাইভ লোকেশন শেয়ার হচ্ছে<br />প্রার্থী অ্যাডমিন ও সুপার অ্যাডমিন দেখতে পাচ্ছেন</div><button style={{...btn,background:'#16a34a',fontSize:18}} onClick={toggleDuty}>ডিউটি বন্ধ করুন</button></div>}</section>;
+
+  const openIncidentsCount = incidents.filter((i) => i.status === 'open').length;
+  const inputCls =
+    'w-full min-h-[42px] rounded-xl bg-[#FAF8F4] dark:bg-[#0B1B15] border border-[#E0E7E2] dark:border-[#1D3B2E] px-3.5 py-2 text-sm text-[#132019] dark:text-[#EFF5F1] focus:outline-none focus:ring-2 focus:ring-[#C62828]/30';
+
+  return (
+    <section className="rounded-2xl bg-white dark:bg-[#0F241C] border border-[#E0E7E2] dark:border-[#1D3B2E] overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#FAF8F4] dark:hover:bg-[#142F25] transition-colors cursor-pointer"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-[#C62828]/10 text-[#C62828] dark:text-[#EF5350] flex items-center justify-center shrink-0">
+            <ShieldAlert className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="font-extrabold text-sm sm:text-base truncate">
+              লাইভ লোকেশন ও জরুরি নিরাপত্তা
+            </h3>
+            <p className="text-[11px] text-[#51665A] dark:text-[#9CB5A8] truncate">
+              শুধু আপনার সম্মতিতে ডিউটি মোড ও জরুরি রিপোর্ট চালু হয়।
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {openIncidentsCount > 0 && (
+            <span className="rounded-lg bg-[#C62828] text-white text-[11px] font-extrabold px-2.5 py-1 tabular-nums">
+              {toBengaliDigits(openIncidentsCount)} জরুরি
+            </span>
+          )}
+          <span className="text-xs font-bold text-[#006A4E] dark:text-[#18C37D]">
+            {open ? 'সংকুচিত' : 'খুলুন'}
+          </span>
+        </div>
+      </button>
+
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.25, ease: EASE_CIVIC }}
+            className="overflow-hidden border-t border-[#E0E7E2] dark:border-[#1D3B2E]"
+          >
+            <div className="p-5 space-y-5">
+              <div className="rounded-xl bg-[#FAF8F4] dark:bg-[#142F25] border border-[#E0E7E2] dark:border-[#1D3B2E] p-3.5 text-xs text-[#51665A] dark:text-[#9CB5A8] leading-relaxed">
+                গোপনীয়তা নোট: লোকেশন ও ক্যামেরা শুধু আপনার স্পষ্ট ট্যাপে চালু হয় এবং সাইট খোলা থাকলেই কাজ করে। গোপন ব্যালট এলাকার ভেতরে কোনো ছবি বা ভিডিও তুলবেন না।
+              </div>
+
+              {msg && (
+                <div className="rounded-xl bg-[#E8F4EE] dark:bg-[#16372A] px-3.5 py-2.5 text-xs font-bold text-[#006A4E] dark:text-[#18C37D]">
+                  {msg}
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  onClick={toggleDuty}
+                  className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 min-h-[44px] text-xs font-bold cursor-pointer transition-colors ${
+                    duty
+                      ? 'bg-[#006A4E] text-white'
+                      : 'bg-[#132019] dark:bg-[#EFF5F1] text-white dark:text-[#081711]'
+                  }`}
+                >
+                  <Radio className="w-4 h-4" />
+                  {duty ? 'ডিউটি মোড বন্ধ করুন' : 'ডিউটি মোড চালু করুন'}
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleLocation}
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#E0E7E2] dark:border-[#1D3B2E] hover:bg-[#F2F5F2] dark:hover:bg-[#142F25] px-4 py-2.5 min-h-[44px] text-xs font-bold cursor-pointer transition-colors"
+                >
+                  <MapPin className="w-4 h-4 text-[#006A4E] dark:text-[#18C37D]" />
+                  {sharing ? 'লোকেশন শেয়ার বন্ধ করুন' : 'লোকেশন শেয়ার চালু করুন'}
+                </button>
+                {streamRef.current && (
+                  <button
+                    type="button"
+                    onClick={stopCamera}
+                    className="inline-flex items-center gap-2 rounded-xl border border-[#C62828]/30 text-[#C62828] dark:text-[#EF5350] px-4 py-2.5 min-h-[44px] text-xs font-bold cursor-pointer"
+                  >
+                    <CameraOff className="w-4 h-4" /> ক্যামেরা বন্ধ
+                  </button>
+                )}
+              </div>
+
+              {/* Emergency Report Form */}
+              <div className="rounded-xl border border-[#C62828]/25 bg-[#C62828]/[0.03] dark:bg-[#C62828]/[0.08] p-4 space-y-3">
+                <h4 className="font-extrabold text-sm text-[#C62828] dark:text-[#EF5350] flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4" /> জরুরি অনিয়ম রিপোর্ট
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    value={centre}
+                    onChange={(e) => setCentre(e.target.value)}
+                    placeholder="ভোটকেন্দ্রের নাম"
+                    className={inputCls}
+                  />
+                  <input
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="অনিয়মের সংক্ষিপ্ত বিবরণ"
+                    className={inputCls}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={sendEmergency}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#C62828] hover:bg-[#A61E1E] text-white font-bold px-5 py-2.5 min-h-[44px] text-sm cursor-pointer transition-colors"
+                >
+                  <Camera className="w-4 h-4" /> জরুরি রিপোর্ট পাঠান
+                </button>
+              </div>
+
+              <video
+                ref={videoRef}
+                playsInline
+                muted
+                className="w-full max-w-sm rounded-xl border border-[#E0E7E2] dark:border-[#1D3B2E] empty:hidden"
+              />
+
+              {(isSuper || isCandidate) && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-2 border-t border-[#E0E7E2] dark:border-[#1D3B2E]">
+                  <div className="space-y-3">
+                    <h4 className="font-extrabold text-sm">
+                      লাইভ লোকেশন ({isSuper ? 'সবাই' : 'আমার কর্মীরা'}) · {toBengaliDigits(locations.length)}
+                    </h4>
+                    <div className="space-y-2.5">
+                      {locations.map((l) => (
+                        <div
+                          key={l.id}
+                          className="rounded-xl bg-[#FAF8F4] dark:bg-[#142F25] border border-[#E0E7E2] dark:border-[#1D3B2E] p-3.5 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-sm">{l.name || 'কর্মী'}</span>
+                            <span
+                              className={`text-[11px] font-extrabold ${
+                                l.duty || l.sharing
+                                  ? 'text-[#006A4E] dark:text-[#18C37D]'
+                                  : 'text-[#51665A] dark:text-[#9CB5A8]'
+                              }`}
+                            >
+                              {l.duty ? 'ডিউটি চালু' : l.sharing ? 'শেয়ারিং চালু' : 'বন্ধ'}
+                            </span>
+                          </div>
+                          {l.photoDataUrl && (
+                            <img
+                              src={l.photoDataUrl}
+                              alt="লাইভ স্ন্যাপশট"
+                              className="w-full max-h-48 object-cover rounded-lg"
+                            />
+                          )}
+                          {l.lat != null && l.lng != null && (
+                            <a
+                              href={`https://maps.google.com/?q=${l.lat},${l.lng}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-bold text-[#006A4E] dark:text-[#18C37D] hover:underline"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" /> মানচিত্রে দেখুন
+                            </a>
+                          )}
+                        </div>
+                      ))}
+                      {locations.length === 0 && (
+                        <p className="text-xs text-[#51665A] dark:text-[#9CB5A8]">
+                          বর্তমানে কোনো লাইভ লোকেশন নেই।
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <h4 className="font-extrabold text-sm">
+                      জরুরি ঘটনা · {toBengaliDigits(incidents.length)}
+                    </h4>
+                    <div className="space-y-2.5">
+                      {incidents.map((i) => (
+                        <div
+                          key={i.id}
+                          className="rounded-xl bg-[#FAF8F4] dark:bg-[#142F25] border border-[#E0E7E2] dark:border-[#1D3B2E] p-3.5 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-sm">{i.reporterName || 'রিপোর্টার'}</span>
+                            <span
+                              className={`text-[11px] font-extrabold ${
+                                i.status === 'open'
+                                  ? 'text-[#C62828] dark:text-[#EF5350]'
+                                  : 'text-[#006A4E] dark:text-[#18C37D]'
+                              }`}
+                            >
+                              {i.status === 'open' ? 'খোলা' : 'নিষ্পন্ন'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#51665A] dark:text-[#9CB5A8]">
+                            {[i.centre, i.note].filter(Boolean).join(' · ') || 'বিবরণ নেই'}
+                          </p>
+                          {i.photoDataUrl && (
+                            <img
+                              src={i.photoDataUrl}
+                              alt="ঘটনার ছবি"
+                              className="w-full max-h-48 object-cover rounded-lg"
+                            />
+                          )}
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {i.lat != null && i.lng != null && (
+                              <a
+                                href={`https://maps.google.com/?q=${i.lat},${i.lng}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#E0E7E2] dark:border-[#1D3B2E] text-[11px] font-bold px-2.5 py-1.5"
+                              >
+                                <MapPin className="w-3 h-3" /> ম্যাপ
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => exportIncident(i)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#006A4E] text-white text-[11px] font-bold px-2.5 py-1.5 cursor-pointer"
+                            >
+                              <Download className="w-3 h-3" /> রিপোর্ট ডাউনলোড
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateDoc(doc(db, 'incidents', i.id), {
+                                  status: i.status === 'open' ? 'closed' : 'open',
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#E0E7E2] dark:border-[#1D3B2E] text-[11px] font-bold px-2.5 py-1.5 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              {i.status === 'open' ? 'বন্ধ করুন' : 'খুলুন'}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                      {incidents.length === 0 && (
+                        <p className="text-xs text-[#51665A] dark:text-[#9CB5A8]">
+                          কোনো জরুরি ঘটনার রিপোর্ট নেই।
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Duty Mode Fullscreen Overlay */}
+      <AnimatePresence>
+        {duty && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[95] bg-[#081711]/95 backdrop-blur-md text-[#EFF5F1] flex flex-col items-center justify-center gap-5 p-6 text-center"
+          >
+            <div className="w-16 h-16 rounded-2xl bg-[#18C37D]/20 text-[#18C37D] flex items-center justify-center">
+              <Radio className="w-8 h-8" />
+            </div>
+            <div className="space-y-2 max-w-sm">
+              <h3 className="text-2xl font-extrabold">ডিউটি মোড চালু আছে</h3>
+              <p className="text-sm text-[#9CB5A8] leading-relaxed">
+                লাইভ লোকেশন ও ক্যামেরা স্ন্যাপশট আপনার প্রার্থী অ্যাডমিন এবং সুপার অ্যাডমিন দেখতে পাচ্ছেন।
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={toggleDuty}
+              className="rounded-xl bg-[#C62828] hover:bg-[#A61E1E] text-white font-bold px-7 py-3 min-h-[48px] text-sm cursor-pointer transition-colors"
+            >
+              ডিউটি মোড বন্ধ করুন
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </section>
+  );
 }

@@ -1,8 +1,22 @@
 import { useEffect, useState } from 'react';
-import { Lock, Phone, Clock3, MailCheck, RefreshCw, Send, LogOut, CheckCircle2, AlertCircle } from 'lucide-react';
+import { motion } from 'framer-motion';
+import {
+  Lock,
+  Phone,
+  Clock3,
+  MailCheck,
+  RefreshCw,
+  Send,
+  LogOut,
+  CheckCircle2,
+  AlertCircle,
+  MessageCircle,
+} from 'lucide-react';
 import { BRAND_INFO } from '../types/app';
 import { refreshAuthVerification, resendVerificationEmail } from '../lib/firebase';
-import { getCooldownRemainingSeconds, toBengaliDigits } from '../utils/electionMath';
+import { getCooldownRemainingSeconds } from '../utils/electionMath';
+import { EASE_CIVIC } from './MotionPrimitives';
+import { useLanguage } from '../lib/i18n';
 
 export function PendingApprovalScreen({
   userName,
@@ -15,72 +29,96 @@ export function PendingApprovalScreen({
   roleLabel?: string;
   onLogout: () => void;
 }) {
+  const { t } = useLanguage();
   const isRejected = status === 'rejected';
   const isSuspended = status === 'suspended';
 
   return (
-    <div className="max-w-xl mx-auto my-8 rounded-3xl bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738] p-6 sm:p-8 text-center shadow-sm">
+    <motion.div
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, ease: EASE_CIVIC }}
+      className="max-w-lg mx-auto my-8 rounded-2xl bg-white dark:bg-[#0F241C] border border-[#E0E7E2] dark:border-[#1D3B2E] p-6 sm:p-8 text-center space-y-5"
+    >
       <div
-        className={`w-16 h-16 mx-auto mb-4 rounded-full flex items-center justify-center ${
+        className={`w-14 h-14 mx-auto rounded-2xl flex items-center justify-center ${
           isRejected || isSuspended
-            ? 'bg-[#D32F2F]/12 text-[#D32F2F] dark:text-[#EF5350]'
-            : 'bg-[#F2A900]/15 text-[#9A6B00] dark:text-[#F5B82E]'
+            ? 'bg-[#C62828]/10 text-[#C62828] dark:text-[#EF5350]'
+            : 'bg-[#D99400]/12 text-[#A97100] dark:text-[#F5B82E]'
         }`}
       >
-        {isRejected || isSuspended ? <Lock className="w-8 h-8" /> : <Clock3 className="w-8 h-8" />}
+        {isRejected || isSuspended ? <Lock className="w-7 h-7" /> : <Clock3 className="w-7 h-7" />}
       </div>
-      <div className="inline-flex items-center gap-2 rounded-full bg-[#E6F4EA] dark:bg-[#16372A] px-3.5 py-1 text-xs font-extrabold text-[#006A4E] dark:text-[#19C37D] mb-3">
-        <span>{roleLabel}</span>
-        <span>·</span>
-        <span>
-          {isRejected ? 'আবেদন বাতিল হয়েছে' : isSuspended ? 'অ্যাকাউন্ট স্থগিত' : 'অনুমোদনের অপেক্ষায়'}
-        </span>
-      </div>
-      <h2 className="text-2xl md:text-3xl font-extrabold text-[#1A1A1A] dark:text-white mb-2">
-        {isRejected
-          ? 'আপনার আবেদনটি বাতিল করা হয়েছে'
-          : isSuspended
-            ? 'আপনার অ্যাকাউন্টটি সাময়িকভাবে স্থগিত'
-            : 'আপনার অ্যাকাউন্ট অনুমোদনের অপেক্ষায়'}
-      </h2>
-      <p className="text-base text-[#555555] dark:text-[#B6C7BE] mb-6 leading-relaxed">
-        {isRejected
-          ? `${userName ? `${userName}, ` : ''}আপনার প্রার্থী (অ্যাডমিন) নিবন্ধনের আবেদনটি অনুমোদিত হয়নি। বিস্তারিত জানতে নিচের নম্বরে যোগাযোগ করুন।`
-          : isSuspended
-            ? `${userName ? `${userName}, ` : ''}আপনার অ্যাকাউন্টটি বর্তমানে স্থগিত আছে। পুনরায় চালু করতে অ্যাডমিনের সাথে যোগাযোগ করুন।`
-            : `${userName ? `${userName}, ` : ''}আপনার প্রার্থী (অ্যাডমিন) নিবন্ধনের অনুরোধ সুপার অ্যাডমিনের কাছে পাঠানো হয়েছে। অনুমোদন হওয়ার পর আপনি আপনার প্রার্থী প্যানেল ও মাঠ কর্মী ব্যবস্থাপনা চালু করতে পারবেন।`}
-      </p>
-      <div className="rounded-2xl bg-[#E6F4EA] dark:bg-[#16372A] p-5 mb-6">
-        <p className="text-sm text-[#1A1A1A] dark:text-[#DCE6DE] mb-1">দ্রুত অনুমোদনের জন্য কল বা WhatsApp করুন:</p>
-        <a
-          href={`tel:${BRAND_INFO.phonePrimary.replace(/-/g, '')}`}
-          className="inline-flex items-center gap-2 text-2xl font-extrabold text-[#006A4E] dark:text-[#19C37D] tabular-nums"
-        >
-          <Phone className="w-6 h-6" />
-          {BRAND_INFO.phonePrimary}
-        </a>
-        <p className="text-sm text-[#555555] dark:text-[#B6C7BE] mt-1 tabular-nums">
-          বিকল্প নম্বর: {BRAND_INFO.phoneSecondary}
+
+      <div className="space-y-2">
+        <p className="text-xs font-bold text-[#006A4E] dark:text-[#18C37D]">
+          {roleLabel} ·{' '}
+          {isRejected
+            ? t('আবেদন বাতিল', 'Rejected')
+            : isSuspended
+              ? t('স্থগিত', 'Suspended')
+              : t('অনুমোদনের অপেক্ষায়', 'Pending Approval')}
+        </p>
+        <h2 className="text-2xl font-extrabold text-[#132019] dark:text-[#EFF5F1]">
+          {isRejected
+            ? t('আপনার আবেদনটি বাতিল করা হয়েছে', 'Your application was rejected')
+            : isSuspended
+              ? t('আপনার অ্যাকাউন্টটি স্থগিত', 'Your account is suspended')
+              : t('অ্যাকাউন্ট অনুমোদনের অপেক্ষায়', 'Account pending approval')}
+        </h2>
+        <p className="text-sm text-[#51665A] dark:text-[#9CB5A8] leading-relaxed">
+          {isRejected
+            ? t(
+                `${userName ? `${userName}, ` : ''}আপনার প্রার্থী নিবন্ধনের আবেদনটি অনুমোদিত হয়নি। বিস্তারিত জানতে নিচের নম্বরে যোগাযোগ করুন।`,
+                `${userName ? `${userName}, ` : ''}your candidate registration request was not approved. Please contact us below for details.`,
+              )
+            : isSuspended
+              ? t(
+                  `${userName ? `${userName}, ` : ''}আপনার অ্যাকাউন্টটি সাময়িকভাবে স্থগিত আছে। চালু করতে অ্যাডমিনের সাথে যোগাযোগ করুন।`,
+                  `${userName ? `${userName}, ` : ''}your account is temporarily suspended. Please contact an admin to reactivate it.`,
+                )
+              : t(
+                  `${userName ? `${userName}, ` : ''}আপনার নিবন্ধনের অনুরোধ সুপার অ্যাডমিনের কাছে পাঠানো হয়েছে। অনুমোদন হলেই প্রার্থী প্যানেল চালু হবে।`,
+                  `${userName ? `${userName}, ` : ''}your registration request has been sent to the Super Admin. Your panel will unlock upon approval.`,
+                )}
         </p>
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-3">
+
+      <div className="rounded-xl bg-[#FAF8F4] dark:bg-[#142F25] border border-[#E0E7E2] dark:border-[#1D3B2E] p-4 space-y-1">
+        <p className="text-xs text-[#51665A] dark:text-[#9CB5A8]">
+          {t('দ্রুত অনুমোদনের জন্য কল বা WhatsApp করুন', 'Call or WhatsApp for faster approval')}
+        </p>
+        <a
+          href={`tel:${BRAND_INFO.phonePrimary.replace(/-/g, '')}`}
+          className="inline-flex items-center gap-2 text-xl font-extrabold text-[#006A4E] dark:text-[#18C37D] tabular-nums"
+        >
+          <Phone className="w-5 h-5" />
+          {BRAND_INFO.phonePrimary}
+        </a>
+        <p className="text-xs text-[#51665A] dark:text-[#9CB5A8] tabular-nums">
+          {t('বিকল্প নম্বর:', 'Alternate:')} {BRAND_INFO.phoneSecondary}
+        </p>
+      </div>
+
+      <div className="flex flex-col sm:flex-row gap-2.5 justify-center">
         <a
           href={`https://wa.me/${BRAND_INFO.whatsappNumber}?text=${encodeURIComponent(`আসসালামু আলাইকুম, আমি ভোটের মাঠ অ্যাপে প্রার্থী (অ্যাডমিন) হিসেবে নিবন্ধন করেছি (${userName || 'প্রার্থী'})। অনুগ্রহ করে অনুমোদন দিন।`)}`}
           target="_blank"
           rel="noopener noreferrer"
-          className="rounded-full bg-[#006A4E] text-white font-bold px-6 py-3 min-h-[48px] inline-flex items-center gap-2 hover:bg-[#00523C] transition"
+          className="rounded-xl bg-[#006A4E] hover:bg-[#00513B] text-white font-bold px-5 py-2.5 min-h-[44px] inline-flex items-center justify-center gap-2 text-sm transition-colors"
         >
-          WhatsApp-এ জানান
+          <MessageCircle className="w-4 h-4" />
+          {t('WhatsApp-এ জানান', 'Notify on WhatsApp')}
         </a>
         <button
           type="button"
           onClick={onLogout}
-          className="rounded-full border border-[#DCE6DE] dark:border-[#214738] px-6 py-3 min-h-[48px] font-semibold text-[#1A1A1A] dark:text-white hover:bg-black/5 dark:hover:bg-white/5 transition cursor-pointer"
+          className="rounded-xl border border-[#E0E7E2] dark:border-[#1D3B2E] hover:bg-[#F2F5F2] dark:hover:bg-[#142F25] px-5 py-2.5 min-h-[44px] font-bold text-sm cursor-pointer transition-colors"
         >
-          লগআউট
+          {t('লগআউট', 'Log out')}
         </button>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -93,37 +131,47 @@ export function PermissionLockScreen({
   onGoLogin: () => void;
   isLoggedIn: boolean;
 }) {
+  const { t } = useLanguage();
   return (
-    <div className="max-w-xl mx-auto my-8 rounded-3xl bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738] p-8 text-center shadow-sm">
-      <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-[#D32F2F]/12 text-[#D32F2F] dark:text-[#EF5350] flex items-center justify-center">
-        <Lock className="w-8 h-8" />
+    <motion.div
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.32, ease: EASE_CIVIC }}
+      className="max-w-lg mx-auto my-8 rounded-2xl bg-white dark:bg-[#0F241C] border border-[#E0E7E2] dark:border-[#1D3B2E] p-7 text-center space-y-5"
+    >
+      <div className="w-14 h-14 mx-auto rounded-2xl bg-[#C62828]/10 text-[#C62828] dark:text-[#EF5350] flex items-center justify-center">
+        <Lock className="w-7 h-7" />
       </div>
-      <h2 className="text-2xl font-extrabold text-[#1A1A1A] dark:text-white mb-2">
-        {featureLabel}
-      </h2>
-      <p className="text-base text-[#555555] dark:text-[#B6C7BE] mb-6">
-        এই সুবিধাটি আপনার অ্যাকাউন্টে চালু নেই — চালু করতে কল করুন{' '}
-        <span className="font-bold text-[#006A4E] dark:text-[#19C37D] tabular-nums">{BRAND_INFO.phonePrimary}</span>
-      </p>
-      <div className="flex flex-wrap items-center justify-center gap-3">
+      <div className="space-y-1.5">
+        <h2 className="text-xl font-extrabold text-[#132019] dark:text-[#EFF5F1]">
+          {featureLabel}
+        </h2>
+        <p className="text-sm text-[#51665A] dark:text-[#9CB5A8] leading-relaxed">
+          {t('এই সুবিধাটি আপনার অ্যাকাউন্টে চালু নেই — চালু করতে যোগাযোগ করুন ', 'This feature is not enabled on your account — contact us to unlock it: ')}
+          <span className="font-bold text-[#006A4E] dark:text-[#18C37D] tabular-nums">
+            {BRAND_INFO.phonePrimary}
+          </span>
+        </p>
+      </div>
+      <div className="flex flex-col sm:flex-row gap-2.5 justify-center">
         {!isLoggedIn && (
           <button
             type="button"
             onClick={onGoLogin}
-            className="rounded-full bg-[#006A4E] text-white font-bold px-6 py-3 min-h-[48px] hover:bg-[#00523C] transition cursor-pointer"
+            className="rounded-xl bg-[#006A4E] hover:bg-[#00513B] text-white font-bold px-5 py-2.5 min-h-[44px] text-sm transition-colors cursor-pointer"
           >
-            লগইন / অ্যাকাউন্ট খুলুন
+            {t('লগইন / অ্যাকাউন্ট খুলুন', 'Login / Register')}
           </button>
         )}
         <a
           href={`tel:${BRAND_INFO.phonePrimary.replace(/-/g, '')}`}
-          className="rounded-full bg-[#E6F4EA] dark:bg-[#16372A] text-[#006A4E] dark:text-[#19C37D] font-bold px-6 py-3 min-h-[48px] inline-flex items-center gap-2 tabular-nums"
+          className="rounded-xl bg-[#E8F4EE] dark:bg-[#16372A] text-[#006A4E] dark:text-[#18C37D] font-bold px-5 py-2.5 min-h-[44px] inline-flex items-center justify-center gap-2 text-sm tabular-nums"
         >
-          <Phone className="w-5 h-5" />
-          কল করুন {BRAND_INFO.phonePrimary}
+          <Phone className="w-4 h-4" />
+          {t('কল করুন', 'Call')} {BRAND_INFO.phonePrimary}
         </a>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -140,6 +188,7 @@ export function EmailVerificationScreen({
   onLogout: () => void;
   contextNote?: string;
 }) {
+  const { t, n } = useLanguage();
   const [sending, setSending] = useState(false);
   const [checking, setChecking] = useState(false);
   const [lastSentAt, setLastSentAt] = useState(0);
@@ -149,9 +198,7 @@ export function EmailVerificationScreen({
 
   useEffect(() => {
     if (!lastSentAt) return;
-    const tick = () => {
-      setCooldownSec(getCooldownRemainingSeconds(lastSentAt, VERIFY_RESEND_COOLDOWN_MS));
-    };
+    const tick = () => setCooldownSec(getCooldownRemainingSeconds(lastSentAt, VERIFY_RESEND_COOLDOWN_MS));
     tick();
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
@@ -160,7 +207,7 @@ export function EmailVerificationScreen({
   const handleResend = async () => {
     const remaining = getCooldownRemainingSeconds(lastSentAt, VERIFY_RESEND_COOLDOWN_MS);
     if (remaining > 0) {
-      setErrorMsg(`অনুগ্রহ করে ${toBengaliDigits(remaining)} সেকেন্ড অপেক্ষা করে আবার পাঠান।`);
+      setErrorMsg(t(`অনুগ্রহ করে ${n(remaining)} সেকেন্ড অপেক্ষা করে আবার পাঠান।`, `Please wait ${remaining} seconds before resending.`));
       return;
     }
     setSending(true);
@@ -169,9 +216,14 @@ export function EmailVerificationScreen({
     try {
       await resendVerificationEmail();
       setLastSentAt(Date.now());
-      setSuccessMsg('যাচাইকরণ লিংক আপনার ইমেইলে পাঠানো হয়েছে। ইনবক্স অথবা স্প্যাম ফোল্ডার দেখুন।');
+      setSuccessMsg(
+        t(
+          'যাচাইকরণ লিংক আপনার ইমেইলে পাঠানো হয়েছে। ইনবক্স অথবা স্প্যাম ফোল্ডার দেখুন।',
+          'Verification link sent to your email. Please check your inbox or spam folder.',
+        ),
+      );
     } catch {
-      setErrorMsg('যাচাইকরণ ইমেইল পাঠানো যায়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।');
+      setErrorMsg(t('যাচাইকরণ ইমেইল পাঠানো যায়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।', 'Could not send verification email. Please try again later.'));
     } finally {
       setSending(false);
     }
@@ -184,90 +236,97 @@ export function EmailVerificationScreen({
     try {
       const verified = await refreshAuthVerification();
       if (verified) {
-        setSuccessMsg('আপনার ইমেইল সফলভাবে যাচাই হয়েছে!');
+        setSuccessMsg(t('আপনার ইমেইল সফলভাবে যাচাই হয়েছে!', 'Your email has been verified!'));
         onVerified();
       } else {
-        setErrorMsg('এখনো যাচাই সম্পন্ন হয়নি। ইমেইলের লিংকে ক্লিক করার পর আবার যাচাই করুন।');
+        setErrorMsg(
+          t(
+            'এখনো যাচাই সম্পন্ন হয়নি। ইমেইলের লিংকে ক্লিক করার পর আবার যাচাই করুন।',
+            'Not verified yet. Click the link in your email, then try checking again.',
+          ),
+        );
       }
     } catch {
-      setErrorMsg('অবস্থা যাচাই করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।');
+      setErrorMsg(t('অবস্থা যাচাই করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।', 'Could not check status. Check your connection and retry.'));
     } finally {
       setChecking(false);
     }
   };
 
   return (
-    <div className="max-w-xl mx-auto my-8 rounded-3xl bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738] p-6 sm:p-8 text-center shadow-sm space-y-5">
-      <div className="w-16 h-16 mx-auto rounded-full bg-[#F2A900]/15 text-[#9A6B00] dark:text-[#F5B82E] flex items-center justify-center">
-        <MailCheck className="w-8 h-8" />
+    <motion.div
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, ease: EASE_CIVIC }}
+      className="max-w-lg mx-auto my-8 rounded-2xl bg-white dark:bg-[#0F241C] border border-[#E0E7E2] dark:border-[#1D3B2E] p-6 sm:p-8 text-center space-y-5"
+    >
+      <div className="w-14 h-14 mx-auto rounded-2xl bg-[#D99400]/12 text-[#A97100] dark:text-[#F5B82E] flex items-center justify-center">
+        <MailCheck className="w-7 h-7" />
       </div>
       <div className="space-y-2">
-        <span className="inline-flex items-center rounded-full bg-[#E6F4EA] dark:bg-[#16372A] px-3.5 py-1 text-xs font-extrabold text-[#006A4E] dark:text-[#19C37D]">
-          ইমেইল নিরাপত্তা যাচাই
-        </span>
-        <h2 className="text-2xl md:text-3xl font-extrabold text-[#1A1A1A] dark:text-white">
-          ইমেইল যাচাই করুন
+        <p className="text-xs font-bold text-[#006A4E] dark:text-[#18C37D]">
+          {t('ইমেইল নিরাপত্তা যাচাই', 'Email Security Verification')}
+        </p>
+        <h2 className="text-2xl font-extrabold text-[#132019] dark:text-[#EFF5F1]">
+          {t('ইমেইল যাচাই করুন', 'Verify Your Email')}
         </h2>
-        <p className="text-sm sm:text-base text-[#555555] dark:text-[#B6C7BE] leading-relaxed">
-          নিরাপত্তার জন্য তথ্য দেখার আগে আপনার ইমেইল{' '}
-          {email ? <strong className="text-[#1A1A1A] dark:text-white break-all">({email})</strong> : ''}{' '}
-          যাচাই করা প্রয়োজন। আমরা আপনার ইনবক্সে একটি যাচাইকরণ লিংক পাঠিয়েছি।
+        <p className="text-sm text-[#51665A] dark:text-[#9CB5A8] leading-relaxed">
+          {t('নিরাপত্তার জন্য তথ্য দেখার আগে আপনার ইমেইল ', 'For security, please verify your email ')}
+          {email ? <strong className="text-[#132019] dark:text-[#EFF5F1] break-all">({email})</strong> : ''}{' '}
+          {t('যাচাই করুন। আপনার ইনবক্সে একটি যাচাইকরণ লিংক পাঠানো হয়েছে।', 'before accessing data. A verification link has been sent to your inbox.')}
         </p>
         {contextNote && (
-          <p className="text-xs font-semibold text-[#006A4E] dark:text-[#19C37D] bg-[#E6F4EA] dark:bg-[#16372A] rounded-2xl px-4 py-2.5">
+          <p className="text-xs font-semibold text-[#006A4E] dark:text-[#18C37D] bg-[#E8F4EE] dark:bg-[#16372A] rounded-xl px-4 py-2.5">
             {contextNote}
           </p>
         )}
       </div>
 
       {successMsg && (
-        <div role="status" className="rounded-2xl bg-[#E6F4EA] dark:bg-[#16372A] border border-[#006A4E]/30 px-4 py-3 text-sm font-bold text-[#00523C] dark:text-[#A7F3D0] flex items-center gap-2 text-left">
+        <div role="status" className="rounded-xl bg-[#E8F4EE] dark:bg-[#16372A] border border-[#006A4E]/25 px-4 py-3 text-xs font-bold text-[#00513B] dark:text-[#A7F3D0] flex items-center gap-2 text-left">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
       {errorMsg && (
-        <div role="alert" className="rounded-2xl bg-[#D32F2F]/10 border border-[#D32F2F]/30 px-4 py-3 text-sm font-bold text-[#B71C1C] dark:text-[#FF8A80] flex items-center gap-2 text-left">
+        <div role="alert" className="rounded-xl bg-[#C62828]/10 border border-[#C62828]/25 px-4 py-3 text-xs font-bold text-[#B71C1C] dark:text-[#FF8A80] flex items-center gap-2 text-left">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3">
+      <div className="flex flex-col sm:flex-row gap-2.5 justify-center">
         <button
           type="button"
           disabled={checking}
           onClick={handleCheckVerified}
-          className="w-full sm:w-auto rounded-full bg-[#006A4E] hover:bg-[#00523C] text-white font-bold px-6 py-3 min-h-[48px] inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+          className="rounded-xl bg-[#006A4E] hover:bg-[#00513B] text-white font-bold px-5 py-2.5 min-h-[44px] inline-flex items-center justify-center gap-2 text-sm cursor-pointer disabled:opacity-60 transition-colors"
         >
           <RefreshCw className={`w-4 h-4 ${checking ? 'animate-spin' : ''}`} />
-          {checking ? 'যাচাই হচ্ছে...' : 'আমি যাচাই করেছি (রিফ্রেশ)'}
+          {checking ? t('যাচাই হচ্ছে...', 'Checking...') : t('আমি যাচাই করেছি', 'I Have Verified')}
         </button>
         <button
           type="button"
           disabled={sending || cooldownSec > 0}
           onClick={handleResend}
-          className="w-full sm:w-auto rounded-full bg-[#E6F4EA] dark:bg-[#16372A] text-[#006A4E] dark:text-[#19C37D] font-bold px-6 py-3 min-h-[48px] inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+          className="rounded-xl bg-[#E8F4EE] dark:bg-[#16372A] text-[#006A4E] dark:text-[#18C37D] font-bold px-5 py-2.5 min-h-[44px] inline-flex items-center justify-center gap-2 text-sm cursor-pointer disabled:opacity-60"
         >
           <Send className="w-4 h-4" />
           {sending
-            ? 'পাঠানো হচ্ছে...'
+            ? t('পাঠানো হচ্ছে...', 'Sending...')
             : cooldownSec > 0
-              ? `আবার পাঠান (${toBengaliDigits(cooldownSec)} সে.)`
-              : 'যাচাইকরণ ইমেইল আবার পাঠান'}
+              ? t(`আবার পাঠান (${n(cooldownSec)} সে.)`, `Resend (${cooldownSec}s)`)
+              : t('পুনরায় লিংক পাঠান', 'Resend Link')}
         </button>
       </div>
 
-      <div className="pt-2">
-        <button
-          type="button"
-          onClick={onLogout}
-          className="rounded-full border border-[#DCE6DE] dark:border-[#214738] px-6 py-2.5 min-h-[44px] font-semibold text-sm text-[#1A1A1A] dark:text-white inline-flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" />
-          লগআউট
-        </button>
-      </div>
-    </div>
+      <button
+        type="button"
+        onClick={onLogout}
+        className="rounded-xl border border-[#E0E7E2] dark:border-[#1D3B2E] px-5 py-2 min-h-[40px] font-bold text-xs text-[#51665A] dark:text-[#9CB5A8] inline-flex items-center gap-2 hover:bg-[#F2F5F2] dark:hover:bg-[#142F25] cursor-pointer transition-colors"
+      >
+        <LogOut className="w-3.5 h-3.5" /> {t('লগআউট', 'Log out')}
+      </button>
+    </motion.div>
   );
 }

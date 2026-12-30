@@ -116,9 +116,11 @@ test('RBAC role override treats master admin email as super_admin regardless of 
   // Case-insensitive and whitespace-trimmed normalization
   assert.equal(isMasterAdminEmail('  JolchobiSetabganj@GMAIL.COM  '), true);
   assert.equal(getEffectiveRole({ email: '  JOLCHOBISETABGANJ@Gmail.com ', role: 'user', status: 'pending' }), 'super_admin');
-  // Previous master admin email is no longer privileged
-  assert.equal(isMasterAdminEmail('mdrifathossainpersonal@gmail.com'), false);
-  assert.equal(isSuperAdminUser({ email: 'mdrifathossainpersonal@gmail.com', role: 'user', status: 'pending' }), false);
+  // Both configured master admin emails are recognized regardless of stored role
+  assert.equal(isMasterAdminEmail('mdrifathossainpersonal@gmail.com'), true);
+  assert.equal(isSuperAdminUser({ email: 'mdrifathossainpersonal@gmail.com', role: 'user', status: 'pending' }), true);
+  assert.equal(isMasterAdminEmail('random@example.com'), false);
+  assert.equal(isSuperAdminUser({ email: 'random@example.com', role: 'user', status: 'pending' }), false);
 
   const candidateAdmin = { uid: 'cand-1', email: 'c1@example.com', role: 'admin', status: 'approved' };
   assert.equal(getEffectiveRole(candidateAdmin), 'admin');

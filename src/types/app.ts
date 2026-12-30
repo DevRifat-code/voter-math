@@ -434,6 +434,9 @@ export interface ActivityLogRecord {
 
 export type AppView =
   | 'home'
+  | 'videos'
+  | 'packages'
+  | 'order'
   | 'account'
   | 'admin'
   | 'admin_panel'

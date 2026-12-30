@@ -2,36 +2,40 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg-cream: #FFF8EC;
+  --bg-canvas: #FAF8F4;
   --surface-card: #FFFFFF;
-  --surface-mint: #E6F4EA;
+  --surface-subtle: #F2F5F2;
+  --surface-mint: #E8F4EE;
   --brand-green: #006A4E;
-  --brand-green-dark: #00523C;
-  --brand-red: #D32F2F;
-  --brand-amber: #F2A900;
-  --text-main: #1A1A1A;
-  --text-muted: #555555;
-  --border-soft: #DCE6DE;
+  --brand-green-dark: #00513B;
+  --brand-red: #C62828;
+  --brand-amber: #D99400;
+  --text-main: #132019;
+  --text-muted: #51665A;
+  --border-soft: #E0E7E2;
+  --border-strong: #C5D3C9;
 }
 
 .dark {
-  --bg-cream: #0B1F17;
-  --surface-card: #122B21;
+  --bg-canvas: #081711;
+  --surface-card: #0F241C;
+  --surface-subtle: #142F25;
   --surface-mint: #16372A;
-  --brand-green: #19C37D;
+  --brand-green: #18C37D;
   --brand-green-dark: #12A368;
   --brand-red: #EF5350;
   --brand-amber: #F5B82E;
-  --text-main: #F1F5F2;
-  --text-muted: #B6C7BE;
-  --border-soft: #214738;
+  --text-main: #EFF5F1;
+  --text-muted: #9CB5A8;
+  --border-soft: #1D3B2E;
+  --border-strong: #2B5442;
 }
 
 @layer base {
   html {
     font-family: 'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
     scroll-behavior: smooth;
-    background-color: var(--bg-cream);
+    background-color: var(--bg-canvas);
     color: var(--text-main);
   }
 
@@ -42,8 +46,13 @@
   }
 
   h1, h2, h3, h4 {
-    font-family: 'Noto Sans Bengali', 'Hind Siliguri', system-ui, sans-serif;
+    font-family: 'Baloo Da 2', 'Noto Sans Bengali', 'Hind Siliguri', system-ui, sans-serif;
     text-wrap: balance;
+    letter-spacing: -0.01em;
+  }
+
+  button, a, select, input, textarea {
+    font-family: inherit;
   }
 }
 
@@ -63,28 +72,30 @@
   }
 }
 
-@keyframes gentlePulse {
-  0%, 100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.88;
-    transform: scale(1.03);
-  }
-}
-
 .animate-ken-burns {
   animation: softKenBurns 14s ease-in-out infinite;
 }
 
-.animate-countdown-pulse {
-  animation: gentlePulse 3s ease-in-out infinite;
+/* Subtle architectural grid texture for hero canvas (lightweight pure CSS) */
+.bg-civic-grid {
+  background-image:
+    linear-gradient(to right, rgba(0, 106, 78, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 106, 78, 0.045) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.dark .bg-civic-grid {
+  background-image:
+    linear-gradient(to right, rgba(24, 195, 125, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(24, 195, 125, 0.055) 1px, transparent 1px);
+  background-size: 48px 48px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-ken-burns,
-  .animate-countdown-pulse {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-ken-burns {
     animation: none;
   }
 }
@@ -116,7 +127,7 @@
   font-family: 'Hind Siliguri', 'Noto Sans Bengali', sans-serif !important;
 }
 
-/* Subtle custom scrollbar for horizontal chip rows */
+/* Subtle custom scrollbar for horizontal nav rows */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

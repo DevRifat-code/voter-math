@@ -614,7 +614,7 @@ service cloud.firestore {
       );
       allow list: if isSuperAdmin()
         || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid && resource.data.role == 'worker');
-      allow create: if isAuthenticatedOwner(uid) && incoming().uid == uid && incoming().role == 'user' && incoming().status == 'pending' && incoming().candidateId == uid && incoming().ownerAdminId == uid; allow create: if isValidId(uid) && isValidUserDoc(incoming())
+      allow create: if isValidId(uid) && isValidUserDoc(incoming())
         && incoming().uid == uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -683,7 +683,7 @@ service cloud.firestore {
     }
 
     // REGISTRATION REQUESTS: Candidate Admin self-registration notifications (Super Admin approves/rejects)
-    match /programmePhotos/{photoId} { allow get, list: if isSuperAdmin() || (isSignedIn() && resource.data.candidateId == request.auth.uid); allow create: if isSuperAdmin() || (isSignedIn() && incoming().candidateId == request.auth.uid); allow update, delete: if isSuperAdmin() || (isSignedIn() && existing().candidateId == request.auth.uid); } match /posterPermissions/{permId} {       allow get, list: if isSuperAdmin() || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid);       allow create: if isApprovedAdmin() && incoming().candidateId == request.auth.uid && incoming().status == 'pending';       allow update: if isSuperAdmin() || (isApprovedAdmin() && existing().candidateId == request.auth.uid && incoming().candidateId == existing().candidateId && incoming().status == 'pending');       allow delete: if isSuperAdmin() || (isApprovedAdmin() && existing().candidateId == request.auth.uid);     }     match /registrationRequests/{reqId} {
+    match /registrationRequests/{reqId} {
       allow get: if isValidId(reqId) && (isSuperAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
       allow list: if isSuperAdmin();
       allow create: if isValidId(reqId) && isSignedIn() && isValidRegistrationRequest(incoming())
@@ -1123,8 +1123,151 @@ service cloud.firestore {
       allow delete: if isValidId(paymentId) && isSuperAdmin();
     }
 
+    // DEVICE BINDING SESSIONS (Super Admin sees all; Candidate Admin manages own workers; users read/request own device)
+    match /deviceSessions/{sessionId} {
+      allow get, list: if isValidId(sessionId) && (
+        isSuperAdmin()
+        || (isSignedIn() && resource.data.uid == request.auth.uid)
+        || (isApprovedAdmin() && resource.data.candidateId == callerCandidateId() && resource.data.role == 'worker')
+      );
+      allow create: if isValidId(sessionId) && (
+        isSuperAdmin()
+        || (isVerifiedOrSyntheticWorker() && incoming().uid == request.auth.uid && incoming().status == 'pending' && incoming().role in ['admin', 'worker'])
+      );
+      allow update: if isValidId(sessionId) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && existing().candidateId == callerCandidateId() && existing().role == 'worker')
+        || (
+          isSignedIn()
+          && existing().uid == request.auth.uid
+          && incoming().uid == existing().uid
+          && incoming().candidateId == existing().candidateId
+          && incoming().role == existing().role
+          && (
+            (existing().status != 'approved' && incoming().status == 'pending')
+            || (
+              existing().status == 'approved'
+              && incoming().status == 'approved'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['lastLoginAt', 'userAgent', 'platform', 'screen', 'language', 'timezone'])
+            )
+          )
+        )
+      );
+      allow delete: if isValidId(sessionId) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && existing().candidateId == callerCandidateId() && existing().role == 'worker')
+      );
+    }
+
+    // POSTER STUDIO PERMISSIONS (Super Admin toggles access per candidate)
+    match /posterPermissions/{cid} {
+      allow get, list: if isValidId(cid) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && cid == callerCandidateId())
+      );
+      allow create, update, delete: if isValidId(cid) && isSuperAdmin();
+    }
+
+    // POSTER TEMPLATES (Super Admin creates/manages; permitted Candidate Admins read assigned or 'all')
+    match /posterTemplates/{tid} {
+      allow get, list: if isValidId(tid) && (
+        isSuperAdmin()
+        || (
+          isApprovedAdmin()
+          && exists(/databases/$(database)/documents/posterPermissions/$(callerCandidateId()))
+          && get(/databases/$(database)/documents/posterPermissions/$(callerCandidateId())).data.posterAccess == true
+          && (resource.data.assignedCandidateId == 'all' || resource.data.assignedCandidateId == callerCandidateId())
+        )
+      );
+      allow create, update, delete: if isValidId(tid) && isSuperAdmin();
+    }
+
+    // PROGRAMME PHOTOS (Candidate Admin creates & toggles; Workers read ON items only)
+    match /programmePhotos/{pid} {
+      allow get, list: if isValidId(pid) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == callerCandidateId())
+        || (isVerifiedOrSyntheticWorker() && resource.data.candidateId == callerCandidateId() && resource.data.visible == true)
+      );
+      allow create: if isValidId(pid) && isApprovedAdmin()
+        && incoming().candidateId == callerCandidateId()
+        && incoming().ownerUid == request.auth.uid;
+      allow update, delete: if isValidId(pid) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && existing().candidateId == callerCandidateId() && incoming().candidateId == existing().candidateId)
+      );
+    }
+
+    // GENERATED POSTERS (Permitted Candidate Admin creates & toggles; Workers read ON items only)
+    match /generatedPosters/{gid} {
+      allow get, list: if isValidId(gid) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == callerCandidateId())
+        || (isVerifiedOrSyntheticWorker() && resource.data.candidateId == callerCandidateId() && resource.data.visible == true)
+      );
+      allow create: if isValidId(gid) && isApprovedAdmin()
+        && incoming().candidateId == callerCandidateId()
+        && incoming().ownerUid == request.auth.uid
+        && exists(/databases/$(database)/documents/posterPermissions/$(callerCandidateId()))
+        && get(/databases/$(database)/documents/posterPermissions/$(callerCandidateId())).data.posterAccess == true;
+      allow update, delete: if isValidId(gid) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && existing().candidateId == callerCandidateId() && incoming().candidateId == existing().candidateId)
+      );
+    }
+
+    // STUDIO SHARED VIDEOS (Super Admin creates/deletes; Candidate Admin toggles visible; Workers read ON items)
+    match /videos/{vid} {
+      allow get, list: if isValidId(vid) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && (resource.data.candidateId == 'all' || resource.data.candidateId == callerCandidateId()))
+        || (isVerifiedOrSyntheticWorker() && resource.data.visible == true && (resource.data.candidateId == 'all' || resource.data.candidateId == callerCandidateId()))
+      );
+      allow create, delete: if isValidId(vid) && isSuperAdmin();
+      allow update: if isValidId(vid) && (
+        isSuperAdmin()
+        || (
+          isApprovedAdmin()
+          && (existing().candidateId == 'all' || existing().candidateId == callerCandidateId())
+          && incoming().candidateId == existing().candidateId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['visible'])
+        )
+      );
+    }
+
+    // LIVE SAFETY LOCATIONS (Explicit opt-in duty mode)
+    match /liveLocations/{uid} {
+      allow get, list: if isValidId(uid) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == callerCandidateId())
+        || (isSignedIn() && resource.data.uid == request.auth.uid)
+      );
+      allow create, update: if isValidId(uid) && isVerifiedOrSyntheticWorker()
+        && incoming().uid == request.auth.uid
+        && uid == request.auth.uid;
+      allow delete: if isValidId(uid) && (
+        isSuperAdmin()
+        || (isSignedIn() && existing().uid == request.auth.uid)
+      );
+    }
+
+    // EMERGENCY INCIDENTS
+    match /incidents/{iid} {
+      allow get, list: if isValidId(iid) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == callerCandidateId())
+        || (isSignedIn() && resource.data.reporterUid == request.auth.uid)
+      );
+      allow create: if isValidId(iid) && isVerifiedOrSyntheticWorker()
+        && incoming().reporterUid == request.auth.uid;
+      allow update, delete: if isValidId(iid) && (
+        isSuperAdmin()
+        || (isApprovedAdmin() && existing().candidateId == callerCandidateId())
+      );
+    }
+
     // ACTIVITY LOGS (Append-only audit trail; Super Admin reads/manages only)
-    match /deviceSessions/{sessionId} { allow create: if isSignedIn() && incoming().uid == request.auth.uid && incoming().status == 'pending'; allow get: if isSignedIn(); allow list: if isSuperAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid); allow update: if isSuperAdmin() || (isSignedIn() && existing().uid == request.auth.uid && incoming().uid == existing().uid && incoming().status == existing().status); allow get, list: if isSuperAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid) || (isApprovedAdmin() && resource.data.candidateId == callerCandidateId() && resource.data.role == 'worker'); allow create: if isSuperAdmin() || (isVerifiedOrSyntheticWorker() && incoming().uid == request.auth.uid && incoming().status == 'pending' && incoming().role in ['admin', 'worker']); allow update: if isSuperAdmin() || (isApprovedAdmin() && existing().candidateId == callerCandidateId() && existing().role == 'worker') || (isSignedIn() && existing().uid == request.auth.uid && incoming().uid == existing().uid && incoming().candidateId == existing().candidateId && incoming().role == existing().role && ((existing().status != 'approved' && incoming().status == 'pending') || (existing().status == 'approved' && incoming().status == 'approved' && incoming().diff(existing()).affectedKeys().hasOnly(['lastLoginAt', 'userAgent', 'platform', 'screen', 'language', 'timezone'])))); allow delete: if isSuperAdmin() || (isApprovedAdmin() && existing().candidateId == callerCandidateId() && existing().role == 'worker'); } match /posterPermissions/{cid} { allow get, list: if isSuperAdmin() || (isApprovedAdmin() && cid == callerCandidateId()); allow create, update, delete: if isSuperAdmin(); } match /posterTemplates/{tid} { allow get, list: if isSuperAdmin() || (isApprovedAdmin() && exists(/databases/$(database)/documents/posterPermissions/$(callerCandidateId())) && get(/databases/$(database)/documents/posterPermissions/$(callerCandidateId())).data.posterAccess == true && (resource.data.assignedCandidateId == 'all' || resource.data.assignedCandidateId == callerCandidateId())); allow create, update, delete: if isSuperAdmin(); } match /programmePhotos/{pid} { allow get, list: if isSuperAdmin() || (isApprovedAdmin() && resource.data.candidateId == callerCandidateId()) || (isVerifiedOrSyntheticWorker() && resource.data.candidateId == callerCandidateId() && resource.data.visible == true); allow create: if isApprovedAdmin() && incoming().candidateId == callerCandidateId() && incoming().ownerUid == request.auth.uid; allow update, delete: if isSuperAdmin() || (isApprovedAdmin() && existing().candidateId == callerCandidateId() && incoming().candidateId == existing().candidateId); } match /generatedPosters/{gid} { allow get, list: if isSuperAdmin() || (isApprovedAdmin() && resource.data.candidateId == callerCandidateId()) || (isVerifiedOrSyntheticWorker() && resource.data.candidateId == callerCandidateId() && resource.data.visible == true); allow create: if isApprovedAdmin() && incoming().candidateId == callerCandidateId() && incoming().ownerUid == request.auth.uid && exists(/databases/$(database)/documents/posterPermissions/$(callerCandidateId())) && get(/databases/$(database)/documents/posterPermissions/$(callerCandidateId())).data.posterAccess == true; allow update, delete: if isSuperAdmin() || (isApprovedAdmin() && existing().candidateId == callerCandidateId() && incoming().candidateId == existing().candidateId); } match /posterOrders/{oid} { allow get, list: if isSuperAdmin() || (isApprovedAdmin() && resource.data.candidateId == callerCandidateId()); allow create: if isApprovedAdmin() && incoming().candidateId == callerCandidateId() && incoming().ownerUid == request.auth.uid && incoming().status == 'pending'; allow update, delete: if isSuperAdmin(); } match /videos/{vid} { allow get, list: if isSuperAdmin() || (isApprovedAdmin() && (resource.data.candidateId == 'all' || resource.data.candidateId == callerCandidateId())) || (isVerifiedOrSyntheticWorker() && resource.data.visible == true && (resource.data.candidateId == 'all' || resource.data.candidateId == callerCandidateId())); allow create, delete: if isSuperAdmin(); allow update: if isSuperAdmin() || (isApprovedAdmin() && (existing().candidateId == 'all' || existing().candidateId == callerCandidateId()) && incoming().candidateId == existing().candidateId && incoming().diff(existing()).affectedKeys().hasOnly(['visible'])); } match /liveLocations/{uid} { allow get, list: if isSuperAdmin() || (isApprovedAdmin() && resource.data.candidateId == callerCandidateId()) || (isSignedIn() && resource.data.uid == request.auth.uid); allow create, update: if (isSuperAdmin() || isVerifiedOrSyntheticWorker() || (isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && callerDoc().status == 'approved')) && incoming().uid == request.auth.uid && uid == request.auth.uid; allow delete: if isSuperAdmin() || (isSignedIn() && existing().uid == request.auth.uid); } match /incidents/{iid} { allow get, list: if isSuperAdmin() || (isApprovedAdmin() && resource.data.candidateId == callerCandidateId()) || (isSignedIn() && resource.data.reporterUid == request.auth.uid); allow create: if (isSuperAdmin() || isVerifiedOrSyntheticWorker() || (isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && callerDoc().status == 'approved')) && incoming().reporterUid == request.auth.uid; allow update, delete: if isSuperAdmin() || (isApprovedAdmin() && existing().candidateId == callerCandidateId()); } match /activityLogs/{logId} {
+    match /activityLogs/{logId} {
       allow get: if isValidId(logId) && isSuperAdmin();
       allow list: if isSuperAdmin();
       allow create: if isValidId(logId) && isSignedIn() && isValidActivityLog(incoming())

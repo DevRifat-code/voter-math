@@ -26,7 +26,15 @@ import {
   Database,
   Upload,
   CalendarClock,
+  Smartphone,
+  Sparkles,
+  ShieldAlert,
 } from 'lucide-react';
+import { DeviceApprovalsPanel } from './DeviceBinding';
+import { PosterStudio } from './PosterStudio';
+import { LiveSafety } from './LiveSafety';
+import { TabPanel } from './MotionPrimitives';
+import { useLanguage } from '../lib/i18n';
 import {
   BRAND_INFO,
   type AppUserProfile,
@@ -88,7 +96,7 @@ import {
   type ValidatedRestoreResult,
 } from '../utils/backupHelpers';
 
-type Tab =
+export type CandidateTab =
   | 'workers'
   | 'videos'
   | 'posters'
@@ -98,7 +106,11 @@ type Tab =
   | 'payments'
   | 'locations'
   | 'backup'
+  | 'devices'
+  | 'studio'
+  | 'safety'
   | 'notices';
+type Tab = CandidateTab;
 
 function formatMinutesAgoBn(ts: unknown): string {
   if (!ts) return 'অজানা';
@@ -121,7 +133,7 @@ function getPaymentOrderTypeLabelBn(t: PaymentRecord['orderType']): string {
 }
 
 const inputCls =
-  'w-full min-h-[44px] rounded-xl border border-[#DCE6DE] dark:border-[#214738] bg-[#FFFDF8] dark:bg-[#0B1F17] px-3.5 py-2 text-sm text-[#1A1A1A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#006A4E]';
+  'w-full min-h-[44px] rounded-xl border border-[#E0E7E2] dark:border-[#1D3B2E] bg-[#FAF8F4] dark:bg-[#0B1B15] px-3.5 py-2 text-sm text-[#132019] dark:text-[#EFF5F1] focus:outline-none focus:ring-2 focus:ring-[#006A4E] dark:focus:ring-[#18C37D]';
 
 function getOrderStatusLabelBn(status: VideoOrder['status'] | PosterOrderRecord['status']): string {
   switch (status) {
@@ -142,12 +154,24 @@ function getOrderStatusLabelBn(status: VideoOrder['status'] | PosterOrderRecord[
 export function CandidateAdminPanel({
   profile,
   onNavigate,
+  activeTab,
+  onTabChange,
+  hideSidebar = false,
 }: {
   profile: AppUserProfile;
   onNavigate: (view: AppView) => void;
+  activeTab?: CandidateTab;
+  onTabChange?: (next: CandidateTab) => void;
+  hideSidebar?: boolean;
 }) {
+  const { t, n } = useLanguage();
   const cid = profile.candidateId || profile.uid;
-  const [tab, setTab] = useState<Tab>('workers');
+  const [internalTab, setInternalTab] = useState<Tab>('workers');
+  const tab = activeTab ?? internalTab;
+  const setTab = (next: Tab) => {
+    setInternalTab(next);
+    onTabChange?.(next);
+  };
   const [workers, setWorkers] = useState<AppUserProfile[]>([]);
   const [voters, setVoters] = useState<VoterRecord[]>([]);
   const [ledgers, setLedgers] = useState<LedgerRecord[]>([]);
@@ -828,64 +852,64 @@ export function CandidateAdminPanel({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 overflow-x-hidden">
       {/* Header */}
-      <div className="rounded-3xl bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738] p-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#006A4E] text-white px-3.5 py-1 text-xs font-extrabold">
-            <Shield className="w-4 h-4" /> প্রার্থী (অ্যাডমিন) প্যানেল
+      <div className="rounded-2xl bg-white dark:bg-[#0F241C] border border-[#E0E7E2] dark:border-[#1D3B2E] p-5 sm:p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1.5 min-w-0">
+          <span className="inline-flex items-center gap-1.5 rounded-md bg-[#006A4E]/10 text-[#006A4E] dark:bg-[#18C37D]/15 dark:text-[#18C37D] px-2.5 py-1 text-xs font-extrabold">
+            <Shield className="w-3.5 h-3.5" /> {t('প্রার্থী (অ্যাডমিন) প্যানেল', 'Candidate (Admin) Panel')}
           </span>
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-[#1A1A1A] dark:text-white">
+          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#132019] dark:text-[#EFF5F1]">
             {profile.name}
           </h2>
-          <p className="text-xs text-[#555555] dark:text-[#B6C7BE]">
-            {profile.post || 'প্রার্থী'} {profile.union ? `· ${profile.union}` : ''} {profile.ward ? `· ওয়ার্ড ${profile.ward}` : ''} — আপনার সব তথ্য অন্য প্রার্থীদের থেকে সম্পূর্ণ আলাদা ও নিরাপদ।
+          <p className="text-xs sm:text-sm text-[#56695F] dark:text-[#9DB2A6]">
+            {profile.post || t('প্রার্থী', 'Candidate')} {profile.union ? `· ${profile.union}` : ''} {profile.ward ? `· ${t('ওয়ার্ড', 'Ward')} ${profile.ward}` : ''} — {t('আপনার সব তথ্য অন্য প্রার্থীদের থেকে সম্পূর্ণ আলাদা ও নিরাপদ।', 'All your data is strictly isolated from other candidates.')}
           </p>
         </div>
         <button
           type="button"
           onClick={loadData}
-          className="rounded-full bg-[#E6F4EA] dark:bg-[#16372A] text-[#006A4E] dark:text-[#19C37D] font-bold px-4 py-2.5 min-h-[44px] inline-flex items-center gap-2 cursor-pointer"
+          className="rounded-xl bg-[#006A4E] hover:bg-[#00553E] dark:bg-[#18C37D] dark:text-[#081711] dark:hover:bg-[#14A96C] text-white font-bold px-4 py-2.5 min-h-[44px] inline-flex items-center gap-2 cursor-pointer transition shrink-0"
         >
-          <RefreshCw className="w-4 h-4" /> রিফ্রেশ
+          <RefreshCw className="w-4 h-4" /> {t('রিফ্রেশ', 'Refresh')}
         </button>
       </div>
 
       {toast && (
-        <div className="rounded-2xl bg-[#E6F4EA] dark:bg-[#16372A] px-4 py-2.5 text-sm font-bold text-[#006A4E] dark:text-[#19C37D]">
+        <div className="rounded-xl bg-[#E6F4EA] dark:bg-[#16372A] border border-[#006A4E]/20 px-4 py-2.5 text-sm font-bold text-[#006A4E] dark:text-[#18C37D]">
           {toast}
         </div>
       )}
       {panelErr && (
-        <div className="rounded-2xl bg-[#D32F2F]/10 px-4 py-2.5 text-sm font-bold text-[#B71C1C] dark:text-[#FF8A80]">
+        <div className="rounded-xl bg-[#C62828]/10 border border-[#C62828]/25 px-4 py-2.5 text-sm font-bold text-[#C62828] dark:text-[#EF5350]">
           {panelErr}
         </div>
       )}
 
       {/* Isolated KPI Summary */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-2xl bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738] p-4">
-          <p className="text-xs font-semibold text-[#555555] dark:text-[#B6C7BE]">আমার মাঠ কর্মী</p>
-          <p className="text-3xl font-extrabold tabular-nums text-[#006A4E] dark:text-[#19C37D] mt-1">
-            {toBengaliDigits(workers.length)}
+        <div className="rounded-2xl bg-white dark:bg-[#0F241C] border border-[#E0E7E2] dark:border-[#1D3B2E] p-4">
+          <p className="text-xs font-semibold text-[#56695F] dark:text-[#9DB2A6]">{t('আমার মাঠ কর্মী', 'Field Workers')}</p>
+          <p className="text-3xl font-extrabold tabular-nums text-[#006A4E] dark:text-[#18C37D] mt-1">
+            {n(workers.length)}
           </p>
         </div>
-        <div className="rounded-2xl bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738] p-4">
-          <p className="text-xs font-semibold text-[#555555] dark:text-[#B6C7BE]">সংগৃহীত ভোটার</p>
-          <p className="text-3xl font-extrabold tabular-nums text-[#006A4E] dark:text-[#19C37D] mt-1">
-            {toBengaliDigits(voterSummary.total)}
+        <div className="rounded-2xl bg-white dark:bg-[#0F241C] border border-[#E0E7E2] dark:border-[#1D3B2E] p-4">
+          <p className="text-xs font-semibold text-[#56695F] dark:text-[#9DB2A6]">{t('সংগৃহীত ভোটার', 'Collected Voters')}</p>
+          <p className="text-3xl font-extrabold tabular-nums text-[#006A4E] dark:text-[#18C37D] mt-1">
+            {n(voterSummary.total)}
           </p>
         </div>
-        <div className="rounded-2xl bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738] p-4">
-          <p className="text-xs font-semibold text-[#555555] dark:text-[#B6C7BE]">আমার সমর্থক</p>
-          <p className="text-3xl font-extrabold tabular-nums text-[#006A4E] dark:text-[#19C37D] mt-1">
-            {toBengaliDigits(voterSummary.mine)}
+        <div className="rounded-2xl bg-white dark:bg-[#0F241C] border border-[#E0E7E2] dark:border-[#1D3B2E] p-4">
+          <p className="text-xs font-semibold text-[#56695F] dark:text-[#9DB2A6]">{t('আমার সমর্থক', 'Supporters')}</p>
+          <p className="text-3xl font-extrabold tabular-nums text-[#006A4E] dark:text-[#18C37D] mt-1">
+            {n(voterSummary.mine)}
           </p>
         </div>
-        <div className="rounded-2xl bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738] p-4">
-          <p className="text-xs font-semibold text-[#555555] dark:text-[#B6C7BE]">মোট প্রচার খরচ</p>
-          <p className="text-2xl font-extrabold tabular-nums text-[#9A6B00] dark:text-[#F5B82E] mt-1">
-            ৳ {toBengaliDigits(budgetSummary.totalExpense)}
+        <div className="rounded-2xl bg-white dark:bg-[#0F241C] border border-[#E0E7E2] dark:border-[#1D3B2E] p-4">
+          <p className="text-xs font-semibold text-[#56695F] dark:text-[#9DB2A6]">{t('মোট প্রচার খরচ', 'Campaign Expense')}</p>
+          <p className="text-2xl font-extrabold tabular-nums text-[#8C6200] dark:text-[#F5B82E] mt-1">
+            ৳ {n(budgetSummary.totalExpense)}
           </p>
         </div>
       </div>
@@ -893,54 +917,73 @@ export function CandidateAdminPanel({
       {/* Quick tool links */}
       <div className="flex flex-wrap gap-2">
         {[
-          { view: 'slip' as AppView, label: 'ভোটার স্লিপ ও Excel আমদানি' },
-          { view: 'counter' as AppView, label: 'ভোটার হিসাব' },
-          { view: 'khata' as AppView, label: 'প্রচার খাতা' },
-          { view: 'idcard' as AppView, label: 'কর্মী আইডি কার্ড' },
-          { view: 'map' as AppView, label: 'ম্যাপ ও মুভমেন্ট' },
+          { view: 'slip' as AppView, label: t('ভোটার স্লিপ ও Excel আমদানি', 'Voter Slip & CSV Import') },
+          { view: 'counter' as AppView, label: t('ভোটার হিসাব', 'Voter Counter') },
+          { view: 'khata' as AppView, label: t('প্রচার খাতা', 'Campaign Ledger') },
+          { view: 'idcard' as AppView, label: t('কর্মী আইডি কার্ড', 'Worker ID Card') },
+          { view: 'map' as AppView, label: t('ম্যাপ ও মুভমেন্ট', 'Map & Movements') },
           {
             view: 'posts' as AppView,
-            label: `পোস্ট অনুমোদন${pendingPosts.length > 0 ? ` (${toBengaliDigits(pendingPosts.length)})` : ''}`,
+            label: `${t('পোস্ট অনুমোদন', 'Post Approvals')}${pendingPosts.length > 0 ? ` (${n(pendingPosts.length)})` : ''}`,
           },
         ].map((lnk) => (
           <button
             key={lnk.view}
             type="button"
             onClick={() => onNavigate(lnk.view)}
-            className="rounded-full bg-[#E6F4EA] dark:bg-[#16372A] text-[#006A4E] dark:text-[#19C37D] text-xs font-bold px-3.5 py-2 cursor-pointer"
+            className="rounded-xl bg-white dark:bg-[#0F241C] border border-[#E0E7E2] dark:border-[#1D3B2E] hover:border-[#006A4E] dark:hover:border-[#18C37D] text-[#006A4E] dark:text-[#18C37D] text-xs font-bold px-3.5 py-2 cursor-pointer transition"
           >
             {lnk.label}
           </button>
         ))}
       </div>
 
-      {/* Scrollable Tabs */}
-      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-        {[
-          { id: 'workers', label: `মাঠ কর্মী (${toBengaliDigits(workers.length)})`, icon: Users },
-          { id: 'videos', label: `ভিডিও ও অর্ডার (${toBengaliDigits(deliveredVideos.length)})`, icon: Video },
-          { id: 'posters', label: `পোস্টার অর্ডার (${toBengaliDigits(posterOrders.length)})`, icon: Image },
-          { id: 'tasks', label: 'কাজ ও রিপোর্ট', icon: ClipboardList },
-          { id: 'centers', label: 'ভোট ও ফলাফল', icon: BarChart3 },
-          { id: 'budget', label: 'বাজেট ও খরচ', icon: Wallet },
-          { id: 'payments', label: 'পেমেন্ট হিসাব', icon: CreditCard },
-          { id: 'locations', label: 'কর্মী লোকেশন', icon: MapPin },
-          { id: 'backup', label: 'ব্যাকআপ ও এক্সপোর্ট', icon: Database },
-          { id: 'notices', label: `নোটিশ বোর্ড${globalNotices.length > 0 ? ` (${toBengaliDigits(globalNotices.length)})` : ''}`, icon: Megaphone },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id as Tab)}
-            className={`rounded-full px-4 py-2.5 min-h-[42px] text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              tab === t.id ? 'bg-[#006A4E] text-white' : 'bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738]'
-            }`}
-          >
-            <t.icon className="w-4 h-4" />
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {/* Sidebar + Content Layout (inner sidebar hidden when using unified App sidebar) */}
+      <div className={hideSidebar ? '' : 'lg:grid lg:grid-cols-[232px_minmax(0,1fr)] gap-5 items-start space-y-4 lg:space-y-0'}>
+        {!hideSidebar && (
+          <aside className="lg:sticky lg:top-20 rounded-2xl lg:bg-white lg:dark:bg-[#0F241C] lg:border lg:border-[#E0E7E2] lg:dark:border-[#1D3B2E] lg:p-2.5">
+            <nav
+              aria-label={t('প্রার্থী প্যানেল মেনু', 'Candidate panel menu')}
+              className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible no-scrollbar pb-1 lg:pb-0"
+            >
+              {[
+                { id: 'workers', label: `${t('মাঠ কর্মী', 'Workers')} (${n(workers.length)})`, icon: Users },
+                { id: 'videos', label: `${t('ভিডিও ও অর্ডার', 'Videos & Orders')} (${n(deliveredVideos.length)})`, icon: Video },
+                { id: 'posters', label: `${t('পোস্টার অর্ডার', 'Poster Orders')} (${n(posterOrders.length)})`, icon: Image },
+                { id: 'studio', label: t('পোস্টার স্টুডিও', 'Poster Studio'), icon: Sparkles },
+                { id: 'devices', label: t('ডিভাইস অনুমোদন', 'Device Approvals'), icon: Smartphone },
+                { id: 'safety', label: t('নিরাপত্তা ও লাইভ', 'Safety & Live'), icon: ShieldAlert },
+                { id: 'tasks', label: t('কাজ ও রিপোর্ট', 'Tasks & Reports'), icon: ClipboardList },
+                { id: 'centers', label: t('ভোট ও ফলাফল', 'Centers & Results'), icon: BarChart3 },
+                { id: 'budget', label: t('বাজেট ও খরচ', 'Budget & Expense'), icon: Wallet },
+                { id: 'payments', label: t('পেমেন্ট হিসাব', 'Payments'), icon: CreditCard },
+                { id: 'locations', label: t('কর্মী লোকেশন', 'Worker Locations'), icon: MapPin },
+                { id: 'backup', label: t('ব্যাকআপ ও এক্সপোর্ট', 'Backup & Export'), icon: Database },
+                { id: 'notices', label: `${t('নোটিশ বোর্ড', 'Notice Board')}${globalNotices.length > 0 ? ` (${n(globalNotices.length)})` : ''}`, icon: Megaphone },
+              ].map((t) => {
+                const active = tab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTab(t.id as Tab)}
+                    className={`rounded-xl px-3.5 py-2.5 min-h-[42px] text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition lg:w-full ${
+                      active
+                        ? 'bg-[#006A4E] text-white dark:bg-[#18C37D] dark:text-[#081711] shadow-xs'
+                        : 'bg-white dark:bg-[#0F241C] lg:bg-transparent lg:dark:bg-transparent border border-[#E0E7E2] dark:border-[#1D3B2E] lg:border-transparent lg:dark:border-transparent text-[#132019] dark:text-[#E7F0EA] hover:bg-[#FAF8F4] dark:hover:bg-[#152F25]'
+                    }`}
+                  >
+                    <t.icon className="w-4 h-4 shrink-0" />
+                    <span>{t.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+        )}
+
+        <div className="min-w-0">
+          <TabPanel tabKey={tab}>
 
       {/* WORKERS TAB */}
       {tab === 'workers' && (
@@ -1892,6 +1935,17 @@ export function CandidateAdminPanel({
           </div>
         </div>
       )}
+      {/* DEVICE APPROVALS TAB */}
+      {tab === 'devices' && <DeviceApprovalsPanel profile={profile} />}
+
+      {/* POSTER STUDIO TAB */}
+      {tab === 'studio' && <PosterStudio profile={profile} />}
+
+      {/* LIVE SAFETY TAB */}
+      {tab === 'safety' && <LiveSafety profile={profile} defaultOpen />}
+          </TabPanel>
+        </div>
+      </div>
     </div>
   );
 }

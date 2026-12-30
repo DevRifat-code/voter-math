@@ -28,8 +28,15 @@ import {
   Wallet,
   ClipboardList,
   ShieldAlert,
+  Smartphone,
+  Sparkles,
 } from 'lucide-react';
+import { DeviceApprovalsPanel } from './DeviceBinding';
+import { PosterStudio } from './PosterStudio';
+import { LiveSafety } from './LiveSafety';
+import { TabPanel } from './MotionPrimitives';
 import { auth, refreshAuthVerification, resendVerificationEmail } from '../lib/firebase';
+import { useLanguage } from '../lib/i18n';
 import {
   addLedgerEntry,
   addMovement,
@@ -104,7 +111,7 @@ import {
   type ValidatedRestoreResult,
 } from '../utils/backupHelpers';
 
-type AdminTab =
+export type AdminTab =
   | 'overview'
   | 'requests'
   | 'users'
@@ -116,10 +123,13 @@ type AdminTab =
   | 'posts'
   | 'locations'
   | 'samples'
+  | 'devices'
+  | 'studio'
+  | 'safety'
   | 'logs';
 
 const inputCls =
-  'w-full min-h-[44px] rounded-xl border border-[#DCE6DE] dark:border-[#214738] bg-[#FFFDF8] dark:bg-[#0B1F17] px-3.5 py-2 text-sm text-[#1A1A1A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#006A4E]';
+  'w-full min-h-[44px] rounded-xl border border-[#E0E7E2] dark:border-[#1D3B2E] bg-[#FAF8F4] dark:bg-[#0B1B15] px-3.5 py-2 text-sm text-[#132019] dark:text-[#EFF5F1] focus:outline-none focus:ring-2 focus:ring-[#006A4E] dark:focus:ring-[#18C37D]';
 
 function formatRelativeBn(ts: unknown): string {
   const ms = toSortableTimestampMs(ts);
@@ -160,12 +170,24 @@ export function AdminPanel({
   currentUser,
   samples,
   onSamplesChanged,
+  activeTab,
+  onTabChange,
+  hideSidebar = false,
 }: {
   currentUser: AppUserProfile;
   samples: SampleVideoItem[];
   onSamplesChanged: () => void;
+  activeTab?: AdminTab;
+  onTabChange?: (next: AdminTab) => void;
+  hideSidebar?: boolean;
 }) {
-  const [tab, setTab] = useState<AdminTab>('overview');
+  const { t, n } = useLanguage();
+  const [internalTab, setInternalTab] = useState<AdminTab>('overview');
+  const tab = activeTab ?? internalTab;
+  const setTab = (next: AdminTab) => {
+    setInternalTab(next);
+    onTabChange?.(next);
+  };
   const [users, setUsers] = useState<AppUserProfile[]>([]);
   const [rawRequests, setRawRequests] = useState<RegistrationRequestRecord[]>([]);
   const [orders, setOrders] = useState<VideoOrder[]>([]);
@@ -1102,38 +1124,41 @@ export function AdminPanel({
   };
 
   const navTabs: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard; badge?: number; urgent?: boolean }> = [
-    { id: 'overview', label: 'ওভারভিউ', icon: LayoutDashboard },
-    { id: 'requests', label: 'নিবন্ধনের অনুরোধ', icon: Bell, badge: pendingRequests.length, urgent: pendingRequests.length > 0 },
-    { id: 'users', label: 'প্রার্থী তালিকা', icon: Users, badge: totalUsersCount > 0 ? totalUsersCount : undefined },
-    { id: 'orders', label: 'অর্ডার', icon: Video, badge: pendingVideoOrdersCount > 0 ? pendingVideoOrdersCount : undefined, urgent: pendingVideoOrdersCount > 0 },
-    { id: 'posters', label: 'পোস্টার অর্ডার', icon: Image, badge: pendingPosterOrdersCount > 0 ? pendingPosterOrdersCount : undefined, urgent: pendingPosterOrdersCount > 0 },
-    { id: 'payments', label: 'পেমেন্ট', icon: CreditCard },
-    { id: 'backup', label: 'ব্যাকআপ / এক্সপোর্ট', icon: Database },
-    { id: 'notices', label: 'গ্লোবাল নোটিশ', icon: Megaphone },
-    { id: 'posts', label: 'পোস্ট অনুমোদন', icon: CheckCircle2 },
-    { id: 'locations', label: 'কর্মী লোকেশন', icon: MapPin },
-    { id: 'samples', label: 'নমুনা ভিডিও', icon: Video },
-    { id: 'logs', label: 'কার্যকলাপ লগ', icon: ClipboardList },
+    { id: 'overview', label: t('ওভারভিউ', 'Overview'), icon: LayoutDashboard },
+    { id: 'requests', label: t('নিবন্ধনের অনুরোধ', 'Registration Requests'), icon: Bell, badge: pendingRequests.length, urgent: pendingRequests.length > 0 },
+    { id: 'users', label: t('প্রার্থী তালিকা', 'Candidates'), icon: Users, badge: totalUsersCount > 0 ? totalUsersCount : undefined },
+    { id: 'orders', label: t('অর্ডার', 'Video Orders'), icon: Video, badge: pendingVideoOrdersCount > 0 ? pendingVideoOrdersCount : undefined, urgent: pendingVideoOrdersCount > 0 },
+    { id: 'posters', label: t('পোস্টার অর্ডার', 'Poster Orders'), icon: Image, badge: pendingPosterOrdersCount > 0 ? pendingPosterOrdersCount : undefined, urgent: pendingPosterOrdersCount > 0 },
+    { id: 'payments', label: t('পেমেন্ট', 'Payments'), icon: CreditCard },
+    { id: 'backup', label: t('ব্যাকআপ / এক্সপোর্ট', 'Backup / Export'), icon: Database },
+    { id: 'notices', label: t('গ্লোবাল নোটিশ', 'Global Notices'), icon: Megaphone },
+    { id: 'posts', label: t('পোস্ট অনুমোদন', 'Post Approvals'), icon: CheckCircle2 },
+    { id: 'locations', label: t('কর্মী লোকেশন', 'Worker Locations'), icon: MapPin },
+    { id: 'samples', label: t('নমুনা ভিডিও', 'Sample Videos'), icon: Video },
+    { id: 'devices', label: t('ডিভাইস অনুমোদন', 'Device Approvals'), icon: Smartphone },
+    { id: 'studio', label: t('পোস্টার স্টুডিও', 'Poster Studio'), icon: Sparkles },
+    { id: 'safety', label: t('নিরাপত্তা ও লাইভ', 'Safety & Live'), icon: ShieldAlert },
+    { id: 'logs', label: t('কার্যকলাপ লগ', 'Activity Logs'), icon: ClipboardList },
   ];
 
   return (
     <div className="space-y-5 overflow-x-hidden">
-      {/* PREMIUM HEADER */}
-      <div className="rounded-3xl bg-gradient-to-br from-[#004A36] via-[#006A4E] to-[#0B3B2B] text-white p-5 sm:p-6 shadow-md border border-[#F2A900]/30">
+      {/* CIVIC HEADER */}
+      <div className="rounded-2xl bg-white dark:bg-[#0F241C] border border-[#E0E7E2] dark:border-[#1D3B2E] p-5 sm:p-6 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="space-y-1.5 min-w-0">
-            <div className="inline-flex items-center gap-1.5 rounded-md bg-[#F2A900] text-[#1A1A1A] px-3 py-1 text-xs font-extrabold">
-              <Crown className="w-3.5 h-3.5" /> সুপার অ্যাডমিন
+            <div className="inline-flex items-center gap-1.5 rounded-md bg-[#D99400]/15 text-[#8C6200] dark:bg-[#F5B82E]/15 dark:text-[#F5B82E] px-2.5 py-1 text-xs font-extrabold">
+              <Crown className="w-3.5 h-3.5" /> {t('সুপার অ্যাডমিন', 'Super Admin')}
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-snug">
-              সুপার অ্যাডমিন ড্যাশবোর্ড
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-snug text-[#132019] dark:text-[#EFF5F1]">
+              {t('সুপার অ্যাডমিন ড্যাশবোর্ড', 'Super Admin Dashboard')}
             </h1>
-            <p className="text-xs sm:text-sm text-white/85 break-all">
-              {currentUser.name || 'সুপার অ্যাডমিন'} · {currentUser.email || auth.currentUser?.email || ''}
+            <p className="text-xs sm:text-sm text-[#56695F] dark:text-[#9DB2A6] break-all">
+              {currentUser.name || t('সুপার অ্যাডমিন', 'Super Admin')} · {currentUser.email || auth.currentUser?.email || ''}
             </p>
             {lastSyncedAt && (
-              <p className="text-[11px] text-[#F5E0A3]">
-                সর্বশেষ আপডেট: {formatRequestDateBn(lastSyncedAt)}
+              <p className="text-[11px] text-[#006A4E] dark:text-[#18C37D] font-semibold">
+                {t('সর্বশেষ আপডেট:', 'Last updated:')} {formatRequestDateBn(lastSyncedAt)}
               </p>
             )}
           </div>
@@ -1141,10 +1166,10 @@ export function AdminPanel({
             type="button"
             disabled={loadingSecondary}
             onClick={manualRefresh}
-            className="w-full sm:w-auto justify-center rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold px-5 py-2.5 min-h-[44px] inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 transition shrink-0"
+            className="w-full sm:w-auto justify-center rounded-xl bg-[#006A4E] hover:bg-[#00553E] dark:bg-[#18C37D] dark:text-[#081711] dark:hover:bg-[#14A96C] text-white font-bold px-5 py-2.5 min-h-[44px] inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 transition shrink-0"
           >
             <RefreshCw className={`w-4 h-4 ${loadingSecondary ? 'animate-spin' : ''}`} />
-            {loadingSecondary ? 'রিফ্রেশ হচ্ছে...' : 'রিফ্রেশ করুন'}
+            {loadingSecondary ? t('রিফ্রেশ হচ্ছে...', 'Refreshing...') : t('রিফ্রেশ করুন', 'Refresh')}
           </button>
         </div>
       </div>
@@ -1280,40 +1305,53 @@ export function AdminPanel({
         </section>
       )}
 
-      {/* TABS (Easy scroll on mobile, clear badges) */}
-      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-        {navTabs.map((t) => {
-          const active = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`rounded-xl px-4 py-2.5 min-h-[44px] text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
-                active
-                  ? 'bg-[#006A4E] text-white shadow-sm'
-                  : 'bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738] text-[#1A1A1A] dark:text-[#E7F0EA] hover:border-[#006A4E]'
-              }`}
+      {/* DESKTOP SIDEBAR + MOBILE SCROLLABLE TABS (hidden when using unified App sidebar) */}
+      <div className={hideSidebar ? '' : 'lg:grid lg:grid-cols-[240px_minmax(0,1fr)] gap-5 items-start space-y-4 lg:space-y-0'}>
+        {!hideSidebar && (
+          <aside className="lg:sticky lg:top-20 rounded-2xl lg:bg-white lg:dark:bg-[#0F241C] lg:border lg:border-[#E0E7E2] lg:dark:border-[#1D3B2E] lg:p-2.5">
+            <nav
+              aria-label="সুপার অ্যাডমিন মেনু"
+              className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible no-scrollbar pb-1 lg:pb-0"
             >
-              <t.icon className="w-4 h-4 shrink-0" />
-              <span>{t.label}</span>
-              {t.badge !== undefined && t.badge > 0 && (
-                <span
-                  className={`inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-[11px] font-extrabold tabular-nums leading-none ${
-                    t.urgent
-                      ? 'bg-[#D32F2F] text-white'
-                      : active
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[#E6F4EA] dark:bg-[#16372A] text-[#006A4E] dark:text-[#19C37D]'
-                  }`}
-                >
-                  {toBengaliDigits(t.badge)}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+              {navTabs.map((t) => {
+                const active = tab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTab(t.id)}
+                    className={`rounded-xl px-3.5 py-2.5 min-h-[42px] text-sm font-bold inline-flex items-center justify-between gap-2 whitespace-nowrap shrink-0 cursor-pointer transition lg:w-full ${
+                      active
+                        ? 'bg-[#006A4E] text-white dark:bg-[#18C37D] dark:text-[#081711] shadow-xs'
+                        : 'bg-white dark:bg-[#0F241C] lg:bg-transparent lg:dark:bg-transparent border border-[#E0E7E2] dark:border-[#1D3B2E] lg:border-transparent lg:dark:border-transparent text-[#132019] dark:text-[#E7F0EA] hover:bg-[#FAF8F4] dark:hover:bg-[#152F25]'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <t.icon className="w-4 h-4 shrink-0" />
+                      <span>{t.label}</span>
+                    </span>
+                    {t.badge !== undefined && t.badge > 0 && (
+                      <span
+                        className={`inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-[11px] font-extrabold tabular-nums leading-none ${
+                          t.urgent
+                            ? 'bg-[#C62828] text-white'
+                            : active
+                              ? 'bg-white/20 text-white dark:bg-[#081711]/15 dark:text-[#081711]'
+                              : 'bg-[#E6F4EA] dark:bg-[#16372A] text-[#006A4E] dark:text-[#18C37D]'
+                        }`}
+                      >
+                        {toBengaliDigits(t.badge)}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+        )}
+
+        <div className="min-w-0">
+          <TabPanel tabKey={tab}>
 
       {/* OVERVIEW TAB */}
       {tab === 'overview' && (
@@ -1326,16 +1364,16 @@ export function AdminPanel({
               className="rounded-2xl bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738] hover:border-[#006A4E] p-4 sm:p-5 text-left transition cursor-pointer"
             >
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-bold text-[#555555] dark:text-[#B6C7BE]">মোট প্রার্থী/ব্যবহারকারী</p>
+                <p className="text-xs font-bold text-[#555555] dark:text-[#B6C7BE]">{t('মোট প্রার্থী/ব্যবহারকারী', 'Total Candidates / Users')}</p>
                 <span className="w-9 h-9 rounded-xl bg-[#E6F4EA] dark:bg-[#16372A] text-[#006A4E] dark:text-[#19C37D] flex items-center justify-center shrink-0">
                   <Users className="w-4 h-4" />
                 </span>
               </div>
               <p className="text-3xl font-extrabold tabular-nums text-[#006A4E] dark:text-[#19C37D] mt-2">
-                {toBengaliDigits(totalUsersCount)}
+                {n(totalUsersCount)}
               </p>
               <p className="text-[11px] text-[#5D6A62] dark:text-[#9EB0A6] mt-1 tabular-nums">
-                অনুমোদিত প্রার্থী: {toBengaliDigits(candidateAdminsCount)} · কর্মী: {toBengaliDigits(workersCount)}
+                {t(`অনুমোদিত প্রার্থী: ${n(candidateAdminsCount)} · কর্মী: ${n(workersCount)}`, `Approved: ${candidateAdminsCount} · Workers: ${workersCount}`)}
               </p>
             </button>
 
@@ -1352,7 +1390,7 @@ export function AdminPanel({
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-bold text-[#555555] dark:text-[#B6C7BE]">অপেক্ষমাণ নিবন্ধন</p>
+                <p className="text-xs font-bold text-[#555555] dark:text-[#B6C7BE]">{t('অপেক্ষমাণ নিবন্ধন', 'Pending Approvals')}</p>
                 <span
                   className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                     pendingRequests.length > 0
@@ -1370,10 +1408,12 @@ export function AdminPanel({
                     : 'text-[#006A4E] dark:text-[#19C37D]'
                 }`}
               >
-                {toBengaliDigits(pendingRequests.length)}
+                {n(pendingRequests.length)}
               </p>
               <p className="text-[11px] text-[#5D6A62] dark:text-[#9EB0A6] mt-1 tabular-nums">
-                {pendingRequests.length > 0 ? 'অনুমোদনের জন্য ক্লিক করুন' : 'কোনো অপেক্ষমাণ আবেদন নেই'}
+                {pendingRequests.length > 0
+                  ? t('অনুমোদনের জন্য ক্লিক করুন', 'Click to review requests')
+                  : t('কোনো অপেক্ষমাণ আবেদন নেই', 'No pending requests')}
               </p>
             </button>
 
@@ -1383,13 +1423,13 @@ export function AdminPanel({
               className="rounded-2xl bg-white dark:bg-[#122B21] border border-[#DCE6DE] dark:border-[#214738] hover:border-[#006A4E] p-4 sm:p-5 text-left transition cursor-pointer"
             >
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-bold text-[#555555] dark:text-[#B6C7BE]">মোট অর্ডার</p>
+                <p className="text-xs font-bold text-[#555555] dark:text-[#B6C7BE]">{t('মোট অর্ডার', 'Total Orders')}</p>
                 <span className="w-9 h-9 rounded-xl bg-[#F2A900]/20 text-[#8C6200] dark:text-[#F5B82E] flex items-center justify-center shrink-0">
                   <Video className="w-4 h-4" />
                 </span>
               </div>
               <p className="text-3xl font-extrabold tabular-nums text-[#8C6200] dark:text-[#F5B82E] mt-2">
-                {toBengaliDigits(totalOrdersCount)}
+                {n(totalOrdersCount)}
               </p>
               <p className="text-[11px] text-[#5D6A62] dark:text-[#9EB0A6] mt-1 tabular-nums">
                 ভিডিও: {toBengaliDigits(orders.length)} ({toBengaliDigits(pendingVideoOrdersCount)} নতুন) · পোস্টার: {toBengaliDigits(posterOrders.length)}
@@ -2379,6 +2419,17 @@ export function AdminPanel({
           )}
         </div>
       )}
+      {/* DEVICE APPROVALS TAB */}
+      {tab === 'devices' && <DeviceApprovalsPanel profile={currentUser} />}
+
+      {/* POSTER STUDIO TAB */}
+      {tab === 'studio' && <PosterStudio profile={currentUser} />}
+
+      {/* LIVE SAFETY TAB */}
+      {tab === 'safety' && <LiveSafety profile={currentUser} defaultOpen />}
+          </TabPanel>
+        </div>
+      </div>
     </div>
   );
 }
