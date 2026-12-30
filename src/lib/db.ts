@@ -830,11 +830,9 @@ export async function superAdminApproveCandidateRequest(params: {
   });
 
   try {
-    await updateDoc(doc(db, 'users', params.request.uid), {
+    await setDoc(doc(db, 'users', params.request.uid), { uid: params.request.uid, email: params.request.email || '', name: params.request.name || '', phone: params.request.phone || '', post: params.request.post || '', union: params.request.union || '', ward: params.request.ward || '', candidateId: params.request.uid, ownerAdminId: params.request.uid, permissions: EMPTY_PERMISSIONS,
       ...userPatch,
-      approvedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+      approvedAt: serverTimestamp(), updatedAt: serverTimestamp() }, { merge: true });
     if (params.request.source !== 'user_fallback') {
       try {
         await updateDoc(doc(db, 'registrationRequests', params.request.id), {
@@ -867,11 +865,9 @@ export async function superAdminRejectCandidateRequest(params: {
   const { userPatch, requestPatch } = computeRejectionPatch(params.approverUid, params.reviewNote);
 
   try {
-    await updateDoc(doc(db, 'users', params.request.uid), {
+    await setDoc(doc(db, 'users', params.request.uid), { uid: params.request.uid, email: params.request.email || '', name: params.request.name || '', phone: params.request.phone || '', post: params.request.post || '', union: params.request.union || '', ward: params.request.ward || '', candidateId: params.request.uid, ownerAdminId: params.request.uid, permissions: EMPTY_PERMISSIONS,
       ...userPatch,
-      approvedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+      approvedAt: serverTimestamp(), updatedAt: serverTimestamp() }, { merge: true });
     if (params.request.source !== 'user_fallback') {
       try {
         await updateDoc(doc(db, 'registrationRequests', params.request.id), {
