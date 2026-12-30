@@ -127,7 +127,7 @@ export async function createOrBootstrapUserProfile(params: {
     upazila: (params.upazila ?? '').slice(0, 80),
     district: (params.district ?? '').slice(0, 80),
     symbol: (params.symbol ?? '').slice(0, 80),
-    role: isOwnerAdmin ? ('super_admin' as const) : ('user' as const),
+    role: isOwnerAdmin ? ('super_admin' as const) : ('admin' as const),
     requestedRole: 'admin' as const,
     status: isOwnerAdmin ? ('approved' as const) : ('pending' as const),
     candidateId: params.uid,
