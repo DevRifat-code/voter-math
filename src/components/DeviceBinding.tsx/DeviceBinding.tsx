@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { addDoc, collection, doc, getDocs, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
-import { auth, db } from '../../lib/firebase'; import { sendEmailVerification } from 'firebase/auth';
+import { auth, db } from '../../lib/firebase'; import { sendEmailVerification, signOut } from 'firebase/auth';
 import { isMasterAdminEmail } from '../../utils/electionMath';
 import type { UserProfile } from '../../types/app';
 
@@ -65,7 +65,7 @@ export function DeviceGate({ profile }: { profile: UserProfile | null }) {
         <p style={{ opacity: 0.85 }}>{profile.displayName} · {profile.email} · {profile.mobile || ''}</p>
         <p style={{ fontSize: 13, opacity: 0.75 }}>নোট: ওয়েবসাইট থেকে IMEI/SIM নম্বর পাওয়া যায় না; ডিভাইস/ব্রাউজারের তথ্য দিয়ে যাচাই করা হয়।</p>
         {status === 'rejected' && <p>❌ এই ডিভাইসটি প্রত্যাখ্যান করা হয়েছে। অনুমোদনকারীর সঙ্গে যোগাযোগ করুন।</p>}
-        {status === 'error' && <p>⚠️ ডিভাইসের তথ্য লোড হয়নি। ইমেইল যাচাই করা আছে কিনা দেখে আবার লগইন করুন।</p>}{auth.currentUser && !auth.currentUser.emailVerified && <div><p>আপনার নিবন্ধন অনুমোদিত হয়েছে। এখন ইমেইল যাচাই করুন, তারপর আবার লগইন করলে ডিভাইস অনুমোদনের অনুরোধ সুপার অ্যাডমিনের কাছে যাবে।</p><button style={btn} onClick={async()=>{try{await sendEmailVerification(auth.currentUser!); alert('যাচাই ইমেইল পাঠানো হয়েছে। ইনবক্স/স্প্যাম দেখুন।');}catch(e:any){alert(e.message);}}}>যাচাই ইমেইল আবার পাঠান</button></div>}
+        <button style={btn} onClick={() => signOut(auth)}>লগআউট / অন্য অ্যাকাউন্ট</button>{status === 'error' && <p>⚠️ ডিভাইসের তথ্য লোড হয়নি। ইমেইল যাচাই করা আছে কিনা দেখে আবার লগইন করুন।</p>}{auth.currentUser && !auth.currentUser.emailVerified && <div><p>আপনার নিবন্ধন অনুমোদিত হয়েছে। এখন ইমেইল যাচাই করুন, তারপর আবার লগইন করলে ডিভাইস অনুমোদনের অনুরোধ সুপার অ্যাডমিনের কাছে যাবে।</p><button style={btn} onClick={async()=>{try{await sendEmailVerification, signOut(auth.currentUser!); alert('যাচাই ইমেইল পাঠানো হয়েছে। ইনবক্স/স্প্যাম দেখুন।');}catch(e:any){alert(e.message);}}}>যাচাই ইমেইল আবার পাঠান</button></div>}
       </div>
     </div>
   );
