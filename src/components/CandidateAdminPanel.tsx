@@ -29,10 +29,11 @@ import {
   Smartphone,
   Sparkles,
   ShieldAlert,
+  Camera,
 } from 'lucide-react';
 import { DeviceApprovalsPanel } from './DeviceBinding';
 import { PosterStudio } from './PosterStudio';
-import { LiveSafety } from './LiveSafety';
+import { WorkerLiveMonitor } from './WorkerLiveMonitor';
 import { TabPanel } from './MotionPrimitives';
 import { useLanguage } from '../lib/i18n';
 import {
@@ -108,6 +109,7 @@ export type CandidateTab =
   | 'backup'
   | 'devices'
   | 'studio'
+  | 'live_camera'
   | 'safety'
   | 'notices';
 type Tab = CandidateTab;
@@ -952,6 +954,7 @@ export function CandidateAdminPanel({
                 { id: 'posters', label: `${t('পোস্টার অর্ডার', 'Poster Orders')} (${n(posterOrders.length)})`, icon: Image },
                 { id: 'studio', label: t('পোস্টার স্টুডিও', 'Poster Studio'), icon: Sparkles },
                 { id: 'devices', label: t('ডিভাইস অনুমোদন', 'Device Approvals'), icon: Smartphone },
+                { id: 'live_camera', label: t('কর্মী লাইভ ক্যামেরা', 'Worker Live Camera'), icon: Camera },
                 { id: 'safety', label: t('নিরাপত্তা ও লাইভ', 'Safety & Live'), icon: ShieldAlert },
                 { id: 'tasks', label: t('কাজ ও রিপোর্ট', 'Tasks & Reports'), icon: ClipboardList },
                 { id: 'centers', label: t('ভোট ও ফলাফল', 'Centers & Results'), icon: BarChart3 },
@@ -1941,8 +1944,27 @@ export function CandidateAdminPanel({
       {/* POSTER STUDIO TAB */}
       {tab === 'studio' && <PosterStudio profile={profile} />}
 
+      {/* WORKER LIVE CAMERA TAB */}
+      {tab === 'live_camera' && (
+        <WorkerLiveMonitor
+          profile={profile}
+          workers={workers}
+          fallbackLocations={workerLocations}
+          title="কর্মী লাইভ ক্যামেরা"
+          titleEn="Worker Live Camera"
+        />
+      )}
+
       {/* LIVE SAFETY TAB */}
-      {tab === 'safety' && <LiveSafety profile={profile} defaultOpen />}
+      {tab === 'safety' && (
+        <WorkerLiveMonitor
+          profile={profile}
+          workers={workers}
+          fallbackLocations={workerLocations}
+          title="নিরাপত্তা ও লাইভ"
+          titleEn="Safety & Live"
+        />
+      )}
           </TabPanel>
         </div>
       </div>

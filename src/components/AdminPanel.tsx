@@ -30,10 +30,11 @@ import {
   ShieldAlert,
   Smartphone,
   Sparkles,
+  Camera,
 } from 'lucide-react';
 import { DeviceApprovalsPanel } from './DeviceBinding';
 import { PosterStudio } from './PosterStudio';
-import { LiveSafety } from './LiveSafety';
+import { WorkerLiveMonitor } from './WorkerLiveMonitor';
 import { TabPanel } from './MotionPrimitives';
 import { auth, refreshAuthVerification, resendVerificationEmail } from '../lib/firebase';
 import { useLanguage } from '../lib/i18n';
@@ -125,7 +126,7 @@ export type AdminTab =
   | 'samples'
   | 'devices'
   | 'studio'
-  | 'safety'
+  | 'live_camera'
   | 'logs';
 
 const inputCls =
@@ -1134,10 +1135,10 @@ export function AdminPanel({
     { id: 'notices', label: t('গ্লোবাল নোটিশ', 'Global Notices'), icon: Megaphone },
     { id: 'posts', label: t('পোস্ট অনুমোদন', 'Post Approvals'), icon: CheckCircle2 },
     { id: 'locations', label: t('কর্মী লোকেশন', 'Worker Locations'), icon: MapPin },
+    { id: 'live_camera', label: t('কর্মী লাইভ ক্যামেরা', 'Worker Live Camera'), icon: Camera },
     { id: 'samples', label: t('নমুনা ভিডিও', 'Sample Videos'), icon: Video },
     { id: 'devices', label: t('ডিভাইস অনুমোদন', 'Device Approvals'), icon: Smartphone },
     { id: 'studio', label: t('পোস্টার স্টুডিও', 'Poster Studio'), icon: Sparkles },
-    { id: 'safety', label: t('নিরাপত্তা ও লাইভ', 'Safety & Live'), icon: ShieldAlert },
     { id: 'logs', label: t('কার্যকলাপ লগ', 'Activity Logs'), icon: ClipboardList },
   ];
 
@@ -2425,8 +2426,17 @@ export function AdminPanel({
       {/* POSTER STUDIO TAB */}
       {tab === 'studio' && <PosterStudio profile={currentUser} />}
 
-      {/* LIVE SAFETY TAB */}
-      {tab === 'safety' && <LiveSafety profile={currentUser} defaultOpen />}
+      {/* WORKER LIVE CAMERA TAB */}
+      {tab === 'live_camera' && (
+        <WorkerLiveMonitor
+          profile={currentUser}
+          workers={users.filter((u) => u.role === 'worker')}
+          fallbackLocations={locations}
+          isSuperAdminView
+          title="কর্মী লাইভ ক্যামেরা"
+          titleEn="Worker Live Camera"
+        />
+      )}
           </TabPanel>
         </div>
       </div>

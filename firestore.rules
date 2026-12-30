@@ -1237,32 +1237,38 @@ service cloud.firestore {
 
     // LIVE SAFETY LOCATIONS (Explicit opt-in duty mode)
     match /liveLocations/{uid} {
-      allow get, list: if isValidId(uid) && (
+      allow get: if isValidId(uid) && (
         isSuperAdmin()
-        || (isApprovedAdmin() && resource.data.candidateId == callerCandidateId())
-        || (isSignedIn() && resource.data.uid == request.auth.uid)
+        || (isApprovedAdmin() && existing().get('candidateId', '') == request.auth.uid)
+        || (isSignedIn() && existing().get('uid', uid) == request.auth.uid)
       );
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid)
+        || (isSignedIn() && resource.data.uid == request.auth.uid);
       allow create, update: if isValidId(uid) && isVerifiedOrSyntheticWorker()
         && incoming().uid == request.auth.uid
         && uid == request.auth.uid;
       allow delete: if isValidId(uid) && (
         isSuperAdmin()
-        || (isSignedIn() && existing().uid == request.auth.uid)
+        || (isSignedIn() && existing().get('uid', '') == request.auth.uid)
       );
     }
 
     // EMERGENCY INCIDENTS
     match /incidents/{iid} {
-      allow get, list: if isValidId(iid) && (
+      allow get: if isValidId(iid) && (
         isSuperAdmin()
-        || (isApprovedAdmin() && resource.data.candidateId == callerCandidateId())
-        || (isSignedIn() && resource.data.reporterUid == request.auth.uid)
+        || (isApprovedAdmin() && existing().get('candidateId', '') == request.auth.uid)
+        || (isSignedIn() && existing().get('reporterUid', '') == request.auth.uid)
       );
+      allow list: if isSuperAdmin()
+        || (isApprovedAdmin() && resource.data.candidateId == request.auth.uid)
+        || (isSignedIn() && resource.data.reporterUid == request.auth.uid);
       allow create: if isValidId(iid) && isVerifiedOrSyntheticWorker()
         && incoming().reporterUid == request.auth.uid;
       allow update, delete: if isValidId(iid) && (
         isSuperAdmin()
-        || (isApprovedAdmin() && existing().candidateId == callerCandidateId())
+        || (isApprovedAdmin() && existing().get('candidateId', '') == request.auth.uid)
       );
     }
 

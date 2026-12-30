@@ -22,7 +22,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { isMasterAdminEmail, toBengaliDigits } from '../utils/electionMath';
+import { toBengaliDigits } from '../utils/electionMath';
 import type { AppUserProfile } from '../types/app';
 import { EASE_CIVIC } from './MotionPrimitives';
 
@@ -35,7 +35,6 @@ export function LiveSafety({
   profile: AppUserProfile;
   defaultOpen?: boolean;
 }) {
-  const isSuper = isMasterAdminEmail(profile.email) || profile.role === 'super_admin';
   const isCandidate = profile.role === 'admin';
 
   const [open, setOpen] = useState(defaultOpen);
@@ -55,13 +54,9 @@ export function LiveSafety({
   const incidentId = useRef<string>('');
 
   useEffect(() => {
-    if (!isSuper && !isCandidate) return;
-    const lq = isSuper
-      ? collection(db, 'liveLocations')
-      : query(collection(db, 'liveLocations'), where('candidateId', '==', profile.candidateId || profile.uid));
-    const iq = isSuper
-      ? collection(db, 'incidents')
-      : query(collection(db, 'incidents'), where('candidateId', '==', profile.candidateId || profile.uid));
+    if (!isCandidate) return;
+    const lq = query(collection(db, 'liveLocations'), where('candidateId', '==', profile.candidateId || profile.uid));
+    const iq = query(collection(db, 'incidents'), where('candidateId', '==', profile.candidateId || profile.uid));
 
     const u1 = onSnapshot(lq, (s) => setLocations(s.docs.map((d) => ({ id: d.id, ...d.data() }))), () => {});
     const u2 = onSnapshot(
@@ -78,7 +73,7 @@ export function LiveSafety({
       u1();
       u2();
     };
-  }, [isSuper, isCandidate, profile.candidateId, profile.uid]);
+  }, [isCandidate, profile.candidateId, profile.uid]);
 
   useEffect(() => {
     return () => {
@@ -407,11 +402,11 @@ export function LiveSafety({
                 className="w-full max-w-sm rounded-xl border border-[#E0E7E2] dark:border-[#1D3B2E] empty:hidden"
               />
 
-              {(isSuper || isCandidate) && (
+              {isCandidate && (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-2 border-t border-[#E0E7E2] dark:border-[#1D3B2E]">
                   <div className="space-y-3">
                     <h4 className="font-extrabold text-sm">
-                      লাইভ লোকেশন ({isSuper ? 'সবাই' : 'আমার কর্মীরা'}) · {toBengaliDigits(locations.length)}
+                      লাইভ লোকেশন (আমার কর্মীরা) · {toBengaliDigits(locations.length)}
                     </h4>
                     <div className="space-y-2.5">
                       {locations.map((l) => (
@@ -552,7 +547,7 @@ export function LiveSafety({
             <div className="space-y-2 max-w-sm">
               <h3 className="text-2xl font-extrabold">ডিউটি মোড চালু আছে</h3>
               <p className="text-sm text-[#9CB5A8] leading-relaxed">
-                লাইভ লোকেশন ও ক্যামেরা স্ন্যাপশট আপনার প্রার্থী অ্যাডমিন এবং সুপার অ্যাডমিন দেখতে পাচ্ছেন।
+                লাইভ লোকেশন ও ক্যামেরা স্ন্যাপশট আপনার প্রার্থী অ্যাডমিন ও সুপার অ্যাডমিন দেখতে পাচ্ছেন।
               </p>
             </div>
             <button

@@ -43,6 +43,7 @@ import {
   Wallet,
   Shield,
   PlusCircle,
+  Camera,
 } from 'lucide-react';
 import { auth, logOut, signInWithGoogle } from './lib/firebase';
 import {
@@ -154,10 +155,10 @@ const ADMIN_TABS: Array<{ id: AdminTab; label: string; labelEn: string; icon: ty
   { id: 'notices', label: 'গ্লোবাল নোটিশ', labelEn: 'Global Notices', icon: Megaphone },
   { id: 'posts', label: 'পোস্ট অনুমোদন', labelEn: 'Post Approvals', icon: CheckCircle2 },
   { id: 'locations', label: 'কর্মী লোকেশন', labelEn: 'Worker Locations', icon: MapPin },
+  { id: 'live_camera', label: 'কর্মী লাইভ ক্যামেরা', labelEn: 'Worker Live Camera', icon: Camera },
   { id: 'samples', label: 'নমুনা ভিডিও', labelEn: 'Sample Videos', icon: Video },
   { id: 'devices', label: 'ডিভাইস অনুমোদন', labelEn: 'Device Approvals', icon: Smartphone },
   { id: 'studio', label: 'পোস্টার স্টুডিও', labelEn: 'Poster Studio', icon: Sparkles },
-  { id: 'safety', label: 'নিরাপত্তা ও লাইভ', labelEn: 'Live Safety', icon: ShieldAlert },
   { id: 'logs', label: 'কার্যকলাপ লগ', labelEn: 'Activity Logs', icon: ClipboardList },
 ];
 
@@ -167,6 +168,7 @@ const CANDIDATE_TABS: Array<{ id: CandidateTab; label: string; labelEn: string; 
   { id: 'posters', label: 'পোস্টার অর্ডার', labelEn: 'Poster Orders', icon: Image },
   { id: 'studio', label: 'পোস্টার স্টুডিও', labelEn: 'Poster Studio', icon: Sparkles },
   { id: 'devices', label: 'ডিভাইস অনুমোদন', labelEn: 'Device Approvals', icon: Smartphone },
+  { id: 'live_camera', label: 'কর্মী লাইভ ক্যামেরা', labelEn: 'Worker Live Camera', icon: Camera },
   { id: 'safety', label: 'নিরাপত্তা ও লাইভ', labelEn: 'Live Safety', icon: ShieldAlert },
   { id: 'tasks', label: 'কাজ ও রিপোর্ট', labelEn: 'Tasks & Reports', icon: ClipboardList },
   { id: 'centers', label: 'ভোট ও ফলাফল', labelEn: 'Centers & Results', icon: BarChart3 },
