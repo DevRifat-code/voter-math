@@ -720,7 +720,7 @@ export function AccountPanel({
       try {
         await onCompleteProfile({ name, phone, post, union, ward });
       } catch (error) {
-        setMsg('প্রোফাইল তৈরি করা যায়নি। আবার চেষ্টা করুন। (" + ((error as any)?.code || (error as any)?.message || '') + ")');
+        setMsg('প্রোফাইল তৈরি করা যায়নি। আবার চেষ্টা করুন। (' + ((error as any)?.code || (error as any)?.message || '') + ')');
       } finally {
         setBusy(false);
       }
