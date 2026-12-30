@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { addDoc, collection, doc, getDocs, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
+import { auth, db } from '../../lib/firebase'; import { sendEmailVerification } from 'firebase/auth';
 import { isMasterAdminEmail } from '../../utils/electionMath';
 import type { UserProfile } from '../../types/app';
 
@@ -15,7 +15,7 @@ function getDeviceId(): string {
 function deviceInfo(profile: UserProfile) {
   return {
     uid: profile.uid, name: profile.displayName || '', email: profile.email || '', mobile: profile.mobile || '',
-    role: profile.role, candidateId: profile.candidateId || '', deviceId: getDeviceId(),
+    role: profile.role, candidateId: profile.candidateId || (profile.role==='admin' ? profile.uid : ''), deviceId: getDeviceId(),
     userAgent: navigator.userAgent, platform: (navigator as any).platform || '',
     screen: `${window.screen.width}x${window.screen.height}`, language: navigator.language,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
@@ -59,13 +59,13 @@ export function DeviceGate({ profile }: { profile: UserProfile | null }) {
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(3,20,14,0.97)', overflowY: 'auto', padding: 16 }}>
       <div style={{ ...box, marginTop: 60, textAlign: 'center' }}>
-        <h2>📱 ডিভাইস অনুমোদনের অপেক্ষায়</h2>
+        <h2>📱 ✅ নিবন্ধন অনুমোদিত — ডিভাইস অনুমোদনের অপেক্ষায়</h2>
         <p>{profile.role === 'worker' ? 'আপনার প্রার্থী অ্যাডমিন এই ডিভাইসটি অনুমোদন করলে প্রবেশ খুলবে।' : 'সুপার অ্যাডমিন এই ডিভাইসটি অনুমোদন করলে প্রবেশ খুলবে।'}</p>
         <p>এই ডিভাইসটি এখনো অনুমোদিত/বাঁধা নয়, তাই প্যানেলে প্রবেশ বন্ধ আছে। ডিভাইস বদলালে নতুন করে অনুমোদন লাগবে।</p>
         <p style={{ opacity: 0.85 }}>{profile.displayName} · {profile.email} · {profile.mobile || ''}</p>
         <p style={{ fontSize: 13, opacity: 0.75 }}>নোট: ওয়েবসাইট থেকে IMEI/SIM নম্বর পাওয়া যায় না; ডিভাইস/ব্রাউজারের তথ্য দিয়ে যাচাই করা হয়।</p>
         {status === 'rejected' && <p>❌ এই ডিভাইসটি প্রত্যাখ্যান করা হয়েছে। অনুমোদনকারীর সঙ্গে যোগাযোগ করুন।</p>}
-        {status === 'error' && <p>⚠️ ডিভাইসের তথ্য লোড হয়নি। ইমেইল যাচাই করা আছে কিনা দেখে আবার লগইন করুন।</p>}
+        {status === 'error' && <p>⚠️ ডিভাইসের তথ্য লোড হয়নি। ইমেইল যাচাই করা আছে কিনা দেখে আবার লগইন করুন।</p>}{auth.currentUser && !auth.currentUser.emailVerified && <div><p>আপনার নিবন্ধন অনুমোদিত হয়েছে। এখন ইমেইল যাচাই করুন, তারপর আবার লগইন করলে ডিভাইস অনুমোদনের অনুরোধ সুপার অ্যাডমিনের কাছে যাবে।</p><button style={btn} onClick={async()=>{try{await sendEmailVerification(auth.currentUser!); alert('যাচাই ইমেইল পাঠানো হয়েছে। ইনবক্স/স্প্যাম দেখুন।');}catch(e:any){alert(e.message);}}}>যাচাই ইমেইল আবার পাঠান</button></div>}
       </div>
     </div>
   );
